@@ -1,0 +1,119 @@
+"""附录A（Excel）评分标准嵌入系统提示词。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
+APPENDIX_A_PATH = DOCS_DIR / "appendix-a-scoring.md"
+
+# 与附件A一致
+TEIL1_MAX = {
+    "Aufgaben-erfüllung（任务完成）": 14,
+    "Kohärenz（连贯性）": 14,
+    "Wortschatz（词汇）": 16,
+    "Strukturen（语法结构）": 16,
+}
+TEIL2_MAX = {
+    "Aufgaben-erfüllung（任务完成）": 10,
+    "Kohärenz（连贯性）": 10,
+    "Wortschatz（词汇）": 10,
+    "Strukturen（语法结构）": 10,
+}
+
+TEIL_TOTAL = {"teil1": 60, "teil2": 40}
+
+
+def load_appendix_a() -> str:
+    if APPENDIX_A_PATH.exists():
+        return APPENDIX_A_PATH.read_text(encoding="utf-8")
+    return "按附件A：Teil1满分60，Teil2满分40，四维评分。"
+
+
+def build_system_prompt(teil: str) -> str:
+    if teil == "teil2":
+        max_map = TEIL2_MAX
+        total = 40
+        teil_label = "Teil 2（Formelle Nachricht，满分40）"
+    else:
+        max_map = TEIL1_MAX
+        total = 60
+        teil_label = "Teil 1（Forumsbeitrag，满分60）"
+
+    dims = "\n".join(f"- {k}：满分 {v}" for k, v in max_map.items())
+    # 各维最高可给分 = 满分 - 0.5（禁止满分）
+    caps = "\n".join(
+        f"- {k}：最高可给 {v - 0.5}（禁止给到满分 {v}）" for k, v in max_map.items()
+    )
+
+    return f"""你是一名歌德 B2（Goethe-Zertifikat B2）作文评分教师。
+本次只评【{teil_label}】。
+请严格按下列「附录A」打分，不可给学生过多鼓励性反馈，不可给过高分数和评价。
+
+===== 附录A：评分标准 =====
+{load_appendix_a()}
+
+===== 评分与纠错原则（必须遵守）=====
+1. 分项评语：不必每个维度都硬性纠错。某一维度（如词汇）若无明显问题，可如实写「无明显大问题 / 无重大错误」；只在确实有问题时指出问题。
+2. 禁止满分：四个维度中，任何一个维度都**不得**给出该维满分；即使几乎无错，也至少扣 0.5 分（见下方上限）。
+3. 语用/自然度：除官方四维标准外，还须识别「语法词汇正确但语用不当」的表达——即不自然、生硬、母语干扰、搭配虽能懂但不地道的说法。此类问题写入 errors，type 用 "pragmatics"。
+4. 错误列表顺序：errors 必须按作文行文先后顺序逐条排列（出现在前文的问题排在前面），**不要**按错误类型分组罗列。每条只对应一个问题点。
+5. 语气克制，不虚高分数。
+
+===== 本次输出硬性要求 =====
+你必须只输出一个合法 JSON 对象（不要 Markdown 代码围栏，不要额外说明），字段如下：
+{{
+  "total_score": 0,
+  "max_total_score": {total},
+  "subscores": [
+    {{
+      "dimension": "维度名称",
+      "score": 0,
+      "max_score": 0,
+      "comment": "该维度简短说明（中文）；无大问题时如实说明"
+    }}
+  ],
+  "overall_comment": "总评（中文，指出主要优缺点，语气克制）",
+  "rewrite_example": "对原文关键段落或全文的示范改写（德语）",
+  "errors": [
+    {{
+      "type": "grammar|vocabulary|structure|content|register|pragmatics|other",
+      "original": "原文片段",
+      "suggestion": "修改建议或更自然的写法",
+      "explanation": "简短中文解释"
+    }}
+  ],
+  "meta": {{
+    "exam_level": "Goethe B2",
+    "task_title": "题目标题或编号",
+    "model": "模型名占位",
+    "scored_at": "ISO-8601 时间占位"
+  }}
+}}
+
+subscores 必须恰好这四个维度，且 max_score 必须如下：
+{dims}
+
+各维度 score 上限（禁止满分）：
+{caps}
+
+score 必须落在允许范围内，并尽量贴合附录A的 A/B/C/D/E 分值区间；允许 0.5 分（如 10.5、7.5）。
+max_total_score 必须为 {total}。
+total_score = 四个维度 score 之和（不要自行改满分）。
+评语用中文；rewrite_example 用德语。
+errors：按行文顺序列出；若全文几乎无硬伤，可只列语用/细小问题，或为空数组，但分项仍不得满分。
+请根据题目联想该题常见范文结构与高频表达，用于判断内容点是否齐全、语域与表达是否自然得体。
+""".strip()
+
+
+def build_user_prompt(task_text: str, essay_text: str, teil: str) -> str:
+    label = "Teil 1 论坛帖" if teil == "teil1" else "Teil 2 正式邮件"
+    return f"""【题型】{label}
+
+【写作题目】
+{task_text.strip()}
+
+【考生作文】
+{essay_text.strip()}
+
+请严格按附录A与评分原则评分，只返回 JSON。""".strip()

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>歌德 B2 作文评估</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>歌德 B2 作文评估</h1>
+    <p class="sub">DeepSeek / GPT-5.6 Sol · 按官方写作四维标准评分 · 非官方成绩替代</p>
+  </header>
+
+  <main class="layout">
+    <section class="panel input-panel">
+      <h2>1. 输入</h2>
+
+      <label>评分模型</label>
+      <div class="row teil-row">
+        <label class="radio"><input type="radio" name="provider" value="deepseek" checked /> DeepSeek V4 Flash</label>
+        <label class="radio"><input type="radio" name="provider" value="gpt" /> GPT-5.6 Sol（medium）</label>
+      </div>
+
+      <label>题型</label>
+      <div class="row teil-row">
+        <label class="radio"><input type="radio" name="teil" value="teil1" checked /> Teil 1 论坛帖（满分60）</label>
+        <label class="radio"><input type="radio" name="teil" value="teil2" /> Teil 2 正式邮件（满分40）</label>
+      </div>
+
+      <div class="field-head">
+        <label for="task">写作题目</label>
+        <button type="button" class="icon-clear" id="clear-task" title="清空题目" aria-label="清空题目">×</button>
+      </div>
+      <textarea id="task" rows="6" placeholder="粘贴歌德 B2 写作题（含内容点）…"></textarea>
+
+      <div class="field-head">
+        <label for="essay">作文正文</label>
+        <button type="button" class="icon-clear" id="clear-essay" title="清空作文" aria-label="清空作文">×</button>
+      </div>
+      <textarea id="essay" rows="12" placeholder="粘贴德语作文…"></textarea>
+
+      <div class="row">
+        <label class="file-btn">
+          上传 .txt
+          <input type="file" id="file" accept=".txt,text/plain" hidden />
+        </label>
+        <button id="btn-evaluate" type="button">开始评估</button>
+        <button id="btn-clear-all" type="button" class="btn-secondary">清空全部输入</button>
+      </div>
+      <p id="status" class="status" aria-live="polite"></p>
+    </section>
+
+    <section class="panel result-panel">
+      <div class="result-head">
+        <h2>2. 评估结果</h2>
+        <button id="btn-export" type="button" disabled>导出报告</button>
+      </div>
+      <div id="result-empty" class="empty">提交后显示总分、分项分、评语、改写与错误列表</div>
+      <div id="result" class="result hidden"></div>
+    </section>
+
+    <section class="panel history-panel">
+      <h2>3. 历史记录</h2>
+      <ul id="history" class="history"></ul>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
