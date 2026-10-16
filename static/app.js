@@ -164,7 +164,7 @@ function setAuthMode(mode) {
   state.authMode = mode;
   $("login-title").textContent = mode === "register" ? "注册账号" : "登录";
   $("login-subtitle").textContent =
-    mode === "register" ? "注册即获得 2 次免费评估额度。" : "使用邮箱和密码登录。";
+    mode === "register" ? "注册即获得 10 次免费评估额度。" : "使用邮箱和密码登录。";
   $("confirm-wrap").hidden = mode !== "register";
   $("login-password").placeholder = mode === "register" ? "至少 8 位，包含字母和数字" : "输入密码";
   $("login-password").autocomplete = mode === "register" ? "new-password" : "current-password";

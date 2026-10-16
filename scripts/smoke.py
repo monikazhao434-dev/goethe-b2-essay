@@ -19,6 +19,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.as_posix()}"
 os.environ["MOCK_EVALUATION"] = "1"
 os.environ["MOCK_DELAY_SECONDS"] = "1"
 os.environ["ADMIN_EMAILS"] = "admin@example.com"
+os.environ["FREE_QUOTA_TOTAL"] = "2"
 os.environ["JWT_SECRET"] = "smoke-secret-0123456789abcdef0123456789abcdef"
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -148,6 +149,18 @@ def main() -> int:
         )
         filtered = client.get("/api/admin/evaluations", params={"teil": "teil2"})
         check("后台按题型筛选", filtered.status_code == 200 and filtered.json()["total"] == 1)
+
+        # ---- 意见反馈 ----
+        anon = TestClient(app)
+        resp = anon.post(
+            "/api/feedback",
+            json={"content": "匿名反馈：希望能支持 PDF 上传", "email": "anon@example.com"},
+        )
+        check("匿名提交反馈", resp.status_code == 200, resp.text)
+        fb = client.get("/api/admin/feedbacks")
+        check("后台查看反馈", fb.status_code == 200 and fb.json()["total"] >= 1, fb.text)
+        fid = fb.json()["items"][0]["id"]
+        check("删除反馈", client.delete(f"/api/admin/feedbacks/{fid}").status_code == 200)
 
     if _tmp_db.exists():
         from lib.db import engine

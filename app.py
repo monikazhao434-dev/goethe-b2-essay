@@ -22,13 +22,19 @@ from lib.auth import (
     create_token,
     get_admin_user,
     get_current_user,
+    get_optional_user,
     mask_email,
     register_user,
     set_session_cookie,
 )
 from lib.db import User, get_db, init_db
 from lib.report import format_readable_report
-from lib.schema import CreateEvaluationRequest, LoginRequest, RegisterRequest
+from lib.schema import (
+    CreateEvaluationRequest,
+    FeedbackCreateRequest,
+    LoginRequest,
+    RegisterRequest,
+)
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -96,6 +102,24 @@ def api_logout(response: Response, _: User = Depends(get_current_user)):
 @app.get("/api/me")
 def api_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return me_payload(user, db)
+
+
+# ---------- 意见反馈（评论区） ----------
+
+
+@app.post("/api/feedback")
+def api_create_feedback(
+    body: FeedbackCreateRequest,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+):
+    store.create_feedback(
+        db,
+        content=body.content,
+        email=body.email,
+        user_id=user.id if user else None,
+    )
+    return {"ok": True}
 
 
 # ---------- 评估（流程 B） ----------
@@ -205,6 +229,28 @@ def api_admin_stats(
     db: Session = Depends(get_db),
 ):
     return store.admin_stats(db)
+
+
+@app.get("/api/admin/feedbacks")
+def api_admin_feedbacks(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(config.DEFAULT_PAGE_SIZE, ge=1, le=config.MAX_PAGE_SIZE),
+    _: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    items, total = store.list_feedbacks(db, page, page_size)
+    return {"items": items, "page": page, "page_size": page_size, "total": total}
+
+
+@app.delete("/api/admin/feedbacks/{feedback_id}")
+def api_admin_feedback_delete(
+    feedback_id: str,
+    _: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    if not store.delete_feedback(db, feedback_id):
+        raise HTTPException(404, "反馈不存在")
+    return {"ok": True}
 
 
 @app.get("/api/admin/evaluations")

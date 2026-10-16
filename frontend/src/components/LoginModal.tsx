@@ -79,7 +79,7 @@ export default function LoginModal({ onClose }: { onClose: () => void }) {
         <h2>{mode === "register" ? "注册账号" : "登录"}</h2>
         <p className="muted">
           {mode === "register"
-            ? "注册即获得 2 次免费评估额度。"
+            ? "注册即获得 10 次免费评估额度。"
             : "使用邮箱和密码登录，登录后即可提交评估。"}
         </p>
         <div className="row" style={{ marginTop: 0 }}>

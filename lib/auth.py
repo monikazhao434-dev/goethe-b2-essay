@@ -116,6 +116,17 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
+def get_optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    """可选登录：已登录返回用户，未登录返回 None（用于公开的反馈接口）。"""
+    token = request.cookies.get(config.SESSION_COOKIE)
+    if not token:
+        return None
+    user_id = decode_token(token)
+    if not user_id:
+        return None
+    return db.get(User, user_id)
+
+
 def get_admin_user(user: User = Depends(get_current_user)) -> User:
     if user.email.lower() not in config.ADMIN_EMAILS:
         raise HTTPException(403, "无权访问后台")

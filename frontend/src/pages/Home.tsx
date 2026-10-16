@@ -1,5 +1,61 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "../App";
+import { api } from "../api";
+
+function FeedbackSection() {
+  const { toast } = useApp();
+  const [email, setEmail] = useState("");
+  const [content, setContent] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const submit = async () => {
+    if (!content.trim()) {
+      toast("请先填写反馈内容", "error");
+      return;
+    }
+    setSending(true);
+    try {
+      await api("/api/feedback", {
+        method: "POST",
+        body: { email: email.trim() || undefined, content: content.trim() },
+      });
+      toast("感谢反馈，已收到！", "ok");
+      setContent("");
+      setEmail("");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "提交失败，请稍后重试", "error");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="panel">
+      <h2>意见反馈</h2>
+      <p className="muted">欢迎留下评论和建议，帮助我把这个工具做得更好。</p>
+      <label>反馈内容（必填）</label>
+      <textarea
+        rows={4}
+        placeholder="写下你的评论、建议或遇到的问题…"
+        value={content}
+        onChange={(e) => setContent(e.target.value)}
+      />
+      <label>邮箱（选填，方便我回复你）</label>
+      <input
+        type="email"
+        placeholder="you@example.com"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+      <div className="row">
+        <button className="btn primary" disabled={sending} onClick={submit}>
+          {sending ? "提交中…" : "提交反馈"}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function Home() {
   const { me, openLogin } = useApp();
@@ -26,7 +82,7 @@ export default function Home() {
       <div className="cards">
         <div className="card">
           <h3>1. 邮箱登录</h3>
-          <p>邮箱 + 密码登录，首次注册即获得 2 次免费评估额度。</p>
+          <p>邮箱 + 密码登录，首次注册即获得 10 次免费评估额度。</p>
         </div>
         <div className="card">
           <h3>2. 提交作文</h3>
@@ -38,7 +94,7 @@ export default function Home() {
         </div>
         <div className="card">
           <h3>4. 回看历史</h3>
-          <p>每用户 2 次免费评估；历史记录可回看、删除与导出报告。</p>
+          <p>每用户 10 次免费评估；历史记录可回看、删除与导出报告。</p>
         </div>
       </div>
 
@@ -48,7 +104,7 @@ export default function Home() {
           <li>评分维度：Aufgaben-erfüllung、Kohärenz、Wortschatz、Strukturen。</li>
           <li>Teil 1 满分 60（约 150 词），Teil 2 满分 40（约 100 词）。</li>
           <li>评分严格、语气克制，不虚高分数；评语中文，改写示例德语。</li>
-          <li>每个账号终身 2 次免费评估；失败、超时不扣次数。</li>
+          <li>每个账号 10 次免费评估；失败、超时不扣次数。</li>
           <li>本平台不提供官方成绩证明，结果仅作练习参考。</li>
         </ul>
         {!me && (
@@ -59,6 +115,7 @@ export default function Home() {
           </div>
         )}
       </div>
+      <FeedbackSection />
     </>
   );
 }

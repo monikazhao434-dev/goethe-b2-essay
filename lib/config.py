@@ -59,8 +59,8 @@ ADMIN_EMAILS = {email.lower() for email in _env("ADMIN_EMAILS").split(",") if em
 MOCK_EVALUATION = _env_bool("MOCK_EVALUATION", False)
 MOCK_DELAY_SECONDS = _env_float("MOCK_DELAY_SECONDS", 0.0)
 
-# 免费额度（首期每用户终身 2 次）
-FREE_QUOTA_TOTAL = max(1, _env_int("FREE_QUOTA_TOTAL", 2))
+# 免费额度（每用户 10 次）
+FREE_QUOTA_TOTAL = max(1, _env_int("FREE_QUOTA_TOTAL", 10))
 
 # 验证码策略（auth.md FR-AUTH-1/2）
 CODE_TTL_SECONDS = 300

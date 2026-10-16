@@ -103,6 +103,20 @@ class Evaluation(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class Feedback(Base):
+    """用户意见反馈（评论区），后台可查看/删除。"""
+
+    __tablename__ = "feedbacks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 _sqlite = config.DATABASE_URL.startswith("sqlite")
 engine = create_engine(
     config.DATABASE_URL,
@@ -115,6 +129,7 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 def init_db() -> None:
     Base.metadata.create_all(engine)
     _ensure_columns()
+    _bump_free_quota()
 
 
 def _ensure_columns() -> None:
@@ -128,6 +143,18 @@ def _ensure_columns() -> None:
     if "password_hash" not in columns:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"))
+
+
+def _bump_free_quota() -> None:
+    """免费额度提额：把已有用户低于上限的额度补足到 FREE_QUOTA_TOTAL（只增不减）。"""
+    from sqlalchemy import update
+
+    with engine.begin() as conn:
+        conn.execute(
+            update(Quota)
+            .where(Quota.total_free < config.FREE_QUOTA_TOTAL)
+            .values(total_free=config.FREE_QUOTA_TOTAL)
+        )
 
 
 def get_db():

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
@@ -49,8 +49,10 @@ function fmtDuration(ms: number | null) {
 
 export default function Admin() {
   const { me } = useApp();
+  const queryClient = useQueryClient();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
+  const [fbPage, setFbPage] = useState(1);
   const [detail, setDetail] = useState<AdminRow | null>(null);
 
   const statsQuery = useQuery({
@@ -73,6 +75,20 @@ export default function Admin() {
         `/api/admin/evaluations?${params.toString()}`,
       ),
     enabled: !!me?.is_admin,
+  });
+
+  const feedbackQuery = useQuery({
+    queryKey: ["admin-feedbacks", fbPage],
+    queryFn: () =>
+      api<{ items: { id: string; email: string | null; content: string; created_at: string }[]; page: number; total: number }>(
+        `/api/admin/feedbacks?page=${fbPage}&page_size=${PAGE_SIZE}`,
+      ),
+    enabled: !!me?.is_admin,
+  });
+
+  const deleteFeedback = useMutation({
+    mutationFn: (id: string) => api(`/api/admin/feedbacks/${id}`, { method: "DELETE" }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin-feedbacks"] }),
   });
 
   if (!me?.is_admin) {
@@ -282,6 +298,58 @@ export default function Admin() {
           onClose={() => setDetail(null)}
         />
       )}
+
+      <div className="panel">
+        <div className="head-row">
+          <h2>用户反馈</h2>
+          <button className="btn small ghost" onClick={() => feedbackQuery.refetch()}>
+            刷新
+          </button>
+        </div>
+        {feedbackQuery.data?.items.length === 0 && <div className="empty">暂无反馈。</div>}
+        <div className="history-list">
+          {(feedbackQuery.data?.items || []).map((item) => (
+            <div className="history-item" key={item.id}>
+              <div className="main">
+                <div className="title">{item.content}</div>
+                <div className="meta">
+                  {item.email || "未留邮箱"} · {fmtDate(item.created_at)}
+                </div>
+              </div>
+              <button
+                className="btn small danger"
+                onClick={() => {
+                  if (window.confirm("确定删除这条反馈？")) deleteFeedback.mutate(item.id);
+                }}
+              >
+                删除
+              </button>
+            </div>
+          ))}
+        </div>
+        {feedbackQuery.data && feedbackQuery.data.total > 0 && (
+          <div className="pager">
+            <button
+              className="btn small ghost"
+              disabled={fbPage <= 1}
+              onClick={() => setFbPage(fbPage - 1)}
+            >
+              上一页
+            </button>
+            <span className="muted">
+              第 {fbPage} / {Math.max(1, Math.ceil(feedbackQuery.data.total / PAGE_SIZE))} 页（共{" "}
+              {feedbackQuery.data.total} 条）
+            </span>
+            <button
+              className="btn small ghost"
+              disabled={fbPage >= Math.max(1, Math.ceil(feedbackQuery.data.total / PAGE_SIZE))}
+              onClick={() => setFbPage(fbPage + 1)}
+            >
+              下一页
+            </button>
+          </div>
+        )}
+      </div>
     </>
   );
 }

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import config
 from .auth import mask_email
-from .db import Evaluation, Quota, User, as_aware, engine, utcnow
+from .db import Evaluation, Feedback, Quota, User, as_aware, engine, utcnow
 from .schema import EvaluationResult
 
 
@@ -386,3 +386,38 @@ def admin_evaluations(
 def admin_evaluations_all(db: Session, filters: dict) -> list[dict]:
     rows = db.execute(_admin_base_query(filters)).all()
     return [admin_evaluation_payload(row, email) for row, email in rows]
+
+
+def create_feedback(
+    db: Session, content: str, email: str | None = None, user_id: str | None = None
+) -> Feedback:
+    row = Feedback(user_id=user_id, email=email, content=content)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def feedback_payload(row: Feedback) -> dict:
+    return {
+        "id": row.id,
+        "email": mask_email(row.email) if row.email else None,
+        "content": row.content,
+        "created_at": as_aware(row.created_at).isoformat(),
+    }
+
+
+def list_feedbacks(db: Session, page: int, page_size: int) -> tuple[list[dict], int]:
+    base = select(Feedback).order_by(Feedback.created_at.desc())
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    rows = db.scalars(base.offset((page - 1) * page_size).limit(page_size)).all()
+    return [feedback_payload(row) for row in rows], total
+
+
+def delete_feedback(db: Session, feedback_id: str) -> bool:
+    row = db.get(Feedback, feedback_id)
+    if row is None:
+        return False
+    db.delete(row)
+    db.commit()
+    return True

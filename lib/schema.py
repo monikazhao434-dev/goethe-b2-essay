@@ -92,3 +92,26 @@ class CreateEvaluationRequest(BaseModel):
     task_text: str = Field(min_length=1)
     essay_text: str = Field(min_length=1)
     teil: Literal["teil1", "teil2"] = Field(default="teil1", description="teil1 或 teil2")
+
+
+class FeedbackCreateRequest(BaseModel):
+    email: str | None = Field(default=None, max_length=320)
+    content: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("content")
+    @classmethod
+    def _strip_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("反馈内容不能为空")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def _check_optional_email(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        value = value.strip().lower()
+        if not EMAIL_RE.match(value):
+            raise ValueError("邮箱格式不正确")
+        return value
