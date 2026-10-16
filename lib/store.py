@@ -117,6 +117,7 @@ def finish_success(
     model: str,
     duration_ms: int,
     cost_est: float | None,
+    usage: dict | None = None,
 ) -> None:
     """同一事务内完成：额度原子扣减 + 写评估记录（成功才扣）。"""
     quota = db.get(Quota, user_id, with_for_update=True)
@@ -138,6 +139,12 @@ def finish_success(
     row.result_json = result.model_dump()
     row.duration_ms = duration_ms
     row.cost_est = cost_est
+    usage = usage or {}
+    row.prompt_tokens = int(usage["prompt_tokens"]) if usage.get("prompt_tokens") is not None else None
+    row.completion_tokens = (
+        int(usage["completion_tokens"]) if usage.get("completion_tokens") is not None else None
+    )
+    row.total_tokens = int(usage["total_tokens"]) if usage.get("total_tokens") is not None else None
     row.error = None
     row.updated_at = utcnow()
     db.commit()
@@ -369,6 +376,9 @@ def admin_evaluation_payload(row: Evaluation, email: str) -> dict:
         "subscores": subscores,
         "duration_ms": row.duration_ms,
         "cost_est": row.cost_est,
+        "prompt_tokens": row.prompt_tokens,
+        "completion_tokens": row.completion_tokens,
+        "total_tokens": row.total_tokens,
         "error": row.error,
         "created_at": as_aware(row.created_at).isoformat(),
     }

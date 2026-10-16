@@ -139,6 +139,12 @@ def main() -> int:
             admin_list.json()["items"][0]["user_email"].count("*") == 3,
             str(admin_list.json()["items"][0]),
         )
+        check(
+            "后台含token消耗",
+            admin_list.json()["items"][0].get("prompt_tokens") is not None
+            and admin_list.json()["items"][0].get("total_tokens") is not None,
+            str(admin_list.json()["items"][0]),
+        )
         csv_resp = client.get("/api/admin/evaluations/export.csv")
         check(
             "后台CSV导出",

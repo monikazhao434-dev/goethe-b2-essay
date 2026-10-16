@@ -88,7 +88,7 @@ async def run_task(task_id: str) -> None:
         if config.MOCK_EVALUATION:
             await asyncio.sleep(max(0.0, config.MOCK_DELAY_SECONDS))
             result = _mock_result(row.task_text, row.teil)
-            usage: dict = {}
+            usage: dict = {"prompt_tokens": 1234, "completion_tokens": 567, "total_tokens": 1801}
         else:
             result, usage = await evaluate_essay_with_usage(
                 row.task_text, row.essay_text, teil=row.teil, provider=row.provider
@@ -97,7 +97,7 @@ async def run_task(task_id: str) -> None:
         cost = _estimate_cost(usage, row.provider)
         with SessionLocal() as db:
             store.finish_success(
-                db, task_id, row.user_id, result, result.meta.model, duration_ms, cost
+                db, task_id, row.user_id, result, result.meta.model, duration_ms, cost, usage
             )
     except store.QuotaExceeded as exc:
         with SessionLocal() as db:

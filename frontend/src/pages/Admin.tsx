@@ -219,6 +219,7 @@ export default function Admin() {
                 <th>总分</th>
                 <th>四维分项</th>
                 <th>耗时</th>
+                <th>Token(入/出)</th>
                 <th>时间</th>
                 <th></th>
               </tr>
@@ -226,7 +227,7 @@ export default function Admin() {
             <tbody>
               {listQuery.isError && (
                 <tr>
-                  <td colSpan={10} className="empty">
+                  <td colSpan={11} className="empty">
                     加载失败：
                     {listQuery.error instanceof ApiError ? listQuery.error.message : "请稍后重试"}
                   </td>
@@ -234,7 +235,7 @@ export default function Admin() {
               )}
               {data && data.items.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="empty">
+                  <td colSpan={11} className="empty">
                     无匹配记录
                   </td>
                 </tr>
@@ -256,6 +257,9 @@ export default function Admin() {
                     {(row.subscores || "").length > 30 ? "…" : ""}
                   </td>
                   <td className="num">{fmtDuration(row.duration_ms)}</td>
+                  <td className="num">
+                    {row.prompt_tokens != null ? `${row.prompt_tokens}/${row.completion_tokens}` : "-"}
+                  </td>
                   <td>{fmtDate(row.created_at)}</td>
                   <td>
                     <button className="btn small ghost" onClick={() => setDetail(row)}>

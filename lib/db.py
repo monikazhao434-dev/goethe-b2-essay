@@ -95,6 +95,9 @@ class Evaluation(Base):
     result_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost_est: Mapped[float | None] = mapped_column(Float, nullable=True)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(
@@ -133,16 +136,24 @@ def init_db() -> None:
 
 
 def _ensure_columns() -> None:
-    """轻量迁移：为已存在的 SQLite 库补齐后加的列（PostgreSQL 生产库由 create_all 建全）。"""
-    if not _sqlite:
-        return
+    """轻量迁移：为已存在的库补齐后加的列（SQLite 与 PostgreSQL 通用）。"""
     from sqlalchemy import inspect, text
 
     inspector = inspect(engine)
-    columns = {column["name"] for column in inspector.get_columns("users")}
-    if "password_hash" not in columns:
+    user_columns = {column["name"] for column in inspector.get_columns("users")}
+    if "password_hash" not in user_columns:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)"))
+
+    eval_columns = {column["name"] for column in inspector.get_columns("evaluations")}
+    for column, ddl in (
+        ("prompt_tokens", "ALTER TABLE evaluations ADD COLUMN prompt_tokens INTEGER"),
+        ("completion_tokens", "ALTER TABLE evaluations ADD COLUMN completion_tokens INTEGER"),
+        ("total_tokens", "ALTER TABLE evaluations ADD COLUMN total_tokens INTEGER"),
+    ):
+        if column not in eval_columns:
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
 
 
 def _bump_free_quota() -> None:

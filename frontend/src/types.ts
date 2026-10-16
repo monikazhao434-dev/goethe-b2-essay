@@ -93,6 +93,9 @@ export interface AdminRow {
   subscores: string;
   duration_ms: number | null;
   cost_est: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  total_tokens: number | null;
   error: string | null;
   created_at: string;
 }

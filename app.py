@@ -318,6 +318,9 @@ def api_admin_export_csv(
             "四维分项",
             "创建时间",
             "耗时(ms)",
+            "输入Token",
+            "输出Token",
+            "总Token",
             "成本估算",
             "错误信息",
         ]
@@ -337,6 +340,9 @@ def api_admin_export_csv(
                 row["subscores"],
                 row["created_at"],
                 row["duration_ms"],
+                row["prompt_tokens"],
+                row["completion_tokens"],
+                row["total_tokens"],
                 row["cost_est"],
                 row["error"] or "",
             ]
