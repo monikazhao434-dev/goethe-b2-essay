@@ -1,78 +1,80 @@
-# 歌德 B2 作文自动评估
+# 歌德 B2 作文智能评估平台（v2 多用户版）
 
-基于 DeepSeek，按你上传的 **附件A（Excel）** 评分、对照 **附件B（Word）** 范文校准。
+按歌德 B2 官方写作四维标准，用 DeepSeek 给作文打分：总分、四维分项、总评、德语改写示例与逐条纠错。
 
-## API Key 写在哪里？
+**v2 能力**：邮箱验证码登录（登录即注册）· 每用户 2 次免费额度（成功才扣）· 评估异步任务化 · 个人历史（查看/删除/导出）· 后台数据集（统计/筛选/CSV）· RAG 检索附录 B 范文校准。
 
-在项目根目录（和 `app.py` 同级）创建文件 **`.env`**（可从 `.env.example` 复制）：
+> 需求与规格见 `docs/PRD/`（总纲 `PRD.md`），检索设计见 `docs/RAG/`。评分结果仅作练习参考，非官方成绩。
 
-```bash
-copy .env.example .env
-```
-
-用记事本打开 `.env`，写成：
-
-```
-DEEPSEEK_API_KEY=sk-你的密钥
-DEEPSEEK_BASE_URL=https://api.deepseek.com
-DEEPSEEK_MODEL=deepseek-v4-flash
-
-OPENAI_API_KEY=sk-你的OpenAI密钥
-OPENAI_BASE_URL=https://www.cun.ai/v1
-OPENAI_MODEL=gpt-5.6-sol
-OPENAI_REASONING_EFFORT=medium
-```
-
-注意：
-
-- 只改 `=` 后面的值，不要加引号、不要有空格
-- `.env` 不要发给别人、不要提交到公开仓库
-- 改完 `.env` 后需要**重新启动**网站进程才生效
-- 页面可选 **DeepSeek V4 Flash** 或 **GPT-5.6 Sol（默认 reasoning=medium，更稳；可在 `.env` 改为 high）**
-
-## 启动网站
+## 本地启动
 
 ```bash
-cd "D:\cursor 歌德B2"
 python -m pip install -r requirements.txt
-python -m uvicorn app:app --reload --host 127.0.0.1 --port 8000
+copy .env.example .env   # 填入 DEEPSEEK_API_KEY；本地体验可加 CODE_DEV_MODE=1、MOCK_EVALUATION=1
+python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-浏览器打开：http://127.0.0.1:8000
+打开 http://127.0.0.1:8000。数据默认存在 `data/app.db`（SQLite，已 gitignore）；生产用 PostgreSQL，填 `DATABASE_URL`。
 
-使用步骤：选 Teil1/Teil2 → 粘贴题目与作文 → 开始评估 → 可导出 JSON / 看历史。
+## 配置要点（.env）
 
-## 公网访问（给别人用）
+| 变量 | 说明 |
+|------|------|
+| `DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL` | 评估模型（必填） |
+| `DATABASE_URL` | 留空=本地 SQLite；生产=PostgreSQL 连接串 |
+| `JWT_SECRET` | 会话签名密钥，生产必须换长随机串 |
+| `ADMIN_EMAILS` | 后台管理员邮箱（逗号分隔） |
+| `SMTP_HOST/PORT/USER/PASSWORD/FROM` | 验证码邮件；未配置时接口返回 502 |
+| `CODE_DEV_MODE=1` | 仅开发：未配置 SMTP 时验证码随接口返回 |
+| `MOCK_EVALUATION=1` | 仅开发：不调 LLM，返回模拟评分 |
 
-本机已用 Cloudflare 隧道对外暴露时，他人可用类似：
-
-`https://xxxx.trycloudflare.com`
-
-前提：你的电脑开着，且同时运行：
-
-1. `python -m uvicorn app:app --host 0.0.0.0 --port 8000`
-2. `cloudflared tunnel --url http://127.0.0.1:8000`
-
-注意：quick tunnel 每次重启 URL 可能变化；任何人打开链接都会消耗你的 DeepSeek 额度。
-
-### 真正 7×24 云托管（不依赖本机）
-
-已准备 `Dockerfile` / `render.yaml`。在 [Render](https://render.com) 免费创建 Web Service，用本仓库 Docker 部署，并设置环境变量：
-
-- `DEEPSEEK_API_KEY`
-- `DEEPSEEK_MODEL=deepseek-v4-flash`
-
-部署后会得到固定 `*.onrender.com` 域名。
-
-## 附件B自测
+## 自测
 
 ```bash
-python scripts/selftest.py
+python scripts/smoke.py     # 全链路冒烟：登录/额度/任务轮询/历史/后台，30 项，不调 LLM
+python scripts/selftest.py  # 附录B范文解析 +（有 Key 时）真实评估抽样
 ```
 
-有 Key 时会对范文做实评，结果在 `data/selftest/`。
+## 接口一览（契约见 docs/PRD/api工作流.md）
 
-## 评分依据
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/auth/send-code` | 发送验证码（60s 重发限制、每日 10 次） |
+| POST | `/api/auth/login` | 验证码登录/注册，写入 HttpOnly Cookie |
+| POST | `/api/auth/logout` | 退出 |
+| GET | `/api/me` | 当前用户 + 剩余额度 |
+| POST | `/api/evaluations` | 创建评估任务（额度不足 402），后台执行 |
+| GET | `/api/evaluations/{id}` | 轮询任务状态与结果 |
+| GET | `/api/history` | 个人历史（分页） |
+| GET / DELETE | `/api/history/{id}` | 详情 / 软删除 |
+| GET | `/api/history/{id}/export.txt` | 导出文本报告 |
+| GET | `/api/admin/stats` | 后台概览（管理员） |
+| GET | `/api/admin/evaluations` | 全量记录筛选分页（管理员） |
+| GET | `/api/admin/evaluations/export.csv` | CSV 导出（管理员） |
 
-- 附件A：`docs/附件A   B2写作评分标准.xlsx`（Teil1 满分60 / Teil2 满分40）
-- 附件B：`docs/附件B 作文范文.docx`
+## 部署（Render / Docker）
+
+仓库已带 `Dockerfile` / `render.yaml`。在 Render 建 Web Service 时设置环境变量：`DEEPSEEK_API_KEY`、`DATABASE_URL`（PostgreSQL）、`JWT_SECRET`、`ADMIN_EMAILS`、`SMTP_*`，并把 `COOKIE_SECURE=1`。FastAPI 单服务同时托管 API 与前端产物（单域名、无 CORS）。
+
+## 目录
+
+```text
+app.py             FastAPI 入口（认证/额度/评估任务/历史/后台）
+lib/
+  schema.py        评分结果 schema（唯一事实来源，与 PRD 对齐）
+  rag.py           附录A全文注入 + 附录B BM25 检索（docs/RAG/）
+  prompt.py        提示词组装
+  deepseek.py      LLM 调用与结果归一化（四维/禁满分/0.5粒度）
+  db.py            SQLAlchemy 数据层（users/quota/auth_codes/evaluations）
+  store.py         数据访问：额度原子扣减/任务/历史/后台
+  auth.py          验证码/频控/JWT/角色
+  tasks.py         进程内异步评估执行器
+static/            前端 SPA（原生 JS；React 迁移见后续迭代）
+scripts/           smoke 冒烟 / selftest 范文自测
+```
+
+## 已知后续迭代
+
+- 前端迁移 React 18 + TS + Vite（PRD tech-stack.md；当前环境无 npm，先以原生 JS 实现全部流程与接口契约）。
+- Alembic 迁移脚本（当前启动时 `create_all`）。
+- 图形验证码防刷、SSE 推送（v2 可选）。

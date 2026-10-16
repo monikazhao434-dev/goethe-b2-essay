@@ -13,6 +13,7 @@ COPY lib ./lib
 COPY static ./static
 COPY docs ./docs
 COPY data ./data
+RUN mkdir -p /app/data
 
 # 云平台会注入 PORT
 ENV PORT=8000
