@@ -35,8 +35,14 @@ def _env_float(key: str, default: float) -> float:
         return default
 
 
+def _env_url(key: str, default: str) -> str:
+    """读取数据库连接串，去掉可能误带的引号与首尾空白。"""
+    value = _env(key).strip().strip('"').strip("'").strip()
+    return value or default
+
+
 # 数据库：默认本地 SQLite，生产用 PostgreSQL（DATABASE_URL）
-DATABASE_URL = _env("DATABASE_URL") or f"sqlite:///{(ROOT / 'data' / 'app.db').as_posix()}"
+DATABASE_URL = _env_url("DATABASE_URL", f"sqlite:///{(ROOT / 'data' / 'app.db').as_posix()}")
 
 # 会话：HttpOnly Cookie + 短期 JWT
 JWT_SECRET = _env("JWT_SECRET", "dev-secret-change-me")
