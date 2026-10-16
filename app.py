@@ -17,14 +17,13 @@ from sqlalchemy.orm import Session
 
 from lib import config, store, tasks
 from lib.auth import (
-    authenticate_user,
     clear_session_cookie,
     create_token,
     get_admin_user,
     get_current_user,
     get_optional_user,
+    login_by_email,
     mask_email,
-    register_user,
     set_session_cookie,
 )
 from lib.db import User, get_db, init_db
@@ -33,7 +32,6 @@ from lib.schema import (
     CreateEvaluationRequest,
     FeedbackCreateRequest,
     LoginRequest,
-    RegisterRequest,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -68,18 +66,7 @@ def me_payload(user: User, db: Session) -> dict:
     }
 
 
-# ---------- 认证（邮箱 + 密码） ----------
-
-
-@app.post("/api/auth/register")
-def api_register(
-    body: RegisterRequest,
-    response: Response,
-    db: Session = Depends(get_db),
-):
-    user = register_user(db, body.email, body.password)
-    set_session_cookie(response, create_token(user.id))
-    return me_payload(user, db)
+# ---------- 认证（邮箱直登，登录即注册） ----------
 
 
 @app.post("/api/auth/login")
@@ -88,7 +75,7 @@ def api_login(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    user = authenticate_user(db, body.email, body.password)
+    user = login_by_email(db, body.email, body.password)
     set_session_cookie(response, create_token(user.id))
     return me_payload(user, db)
 

@@ -14,7 +14,6 @@ const state = {
   adminPage: 1,
   adminPageSize: 20,
   adminItems: [],
-  authMode: "login",
 };
 
 const TYPE_LABELS = {
@@ -149,9 +148,8 @@ function showView(name) {
 function openLogin(email = "") {
   $("login-email").value = email;
   $("login-password").value = "";
-  $("login-confirm").value = "";
   $("login-msg").textContent = "";
-  setAuthMode("login");
+  $("admin-password-wrap").hidden = true;
   $("login-modal").hidden = false;
   $("login-email").focus();
 }
@@ -160,25 +158,9 @@ function closeLogin() {
   $("login-modal").hidden = true;
 }
 
-function setAuthMode(mode) {
-  state.authMode = mode;
-  $("login-title").textContent = mode === "register" ? "注册账号" : "登录";
-  $("login-subtitle").textContent =
-    mode === "register" ? "注册即获得 10 次免费评估额度。" : "使用邮箱和密码登录。";
-  $("confirm-wrap").hidden = mode !== "register";
-  $("login-password").placeholder = mode === "register" ? "至少 8 位，包含字母和数字，可含特殊字符" : "输入密码";
-  $("login-password").autocomplete = mode === "register" ? "new-password" : "current-password";
-  $("login-submit").textContent = mode === "register" ? "注册并登录" : "登录";
-  $("tab-login").classList.toggle("primary", mode === "login");
-  $("tab-login").classList.toggle("ghost", mode !== "login");
-  $("tab-register").classList.toggle("primary", mode === "register");
-  $("tab-register").classList.toggle("ghost", mode !== "register");
-}
-
 async function submitLogin() {
   const email = $("login-email").value.trim();
   const password = $("login-password").value;
-  const confirm = $("login-confirm").value;
   const msgEl = $("login-msg");
   msgEl.classList.remove("error", "ok");
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
@@ -186,41 +168,19 @@ async function submitLogin() {
     msgEl.classList.add("error");
     return;
   }
-  if (state.authMode === "register") {
-    if (password.length < 8) {
-      msgEl.textContent = "密码至少 8 位";
-      msgEl.classList.add("error");
-      return;
-    }
-    if (!/[A-Za-z]/.test(password)) {
-      msgEl.textContent = "密码需包含字母";
-      msgEl.classList.add("error");
-      return;
-    }
-    if (!/\d/.test(password)) {
-      msgEl.textContent = "密码需包含数字";
-      msgEl.classList.add("error");
-      return;
-    }
-    if (password !== confirm) {
-      msgEl.textContent = "两次输入的密码不一致";
-      msgEl.classList.add("error");
-      return;
-    }
-  }
-  const path = state.authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+  const needPassword = !$("admin-password-wrap").hidden;
+  const body = needPassword ? { email, password } : { email };
   try {
-    state.me = await api(path, { method: "POST", body: { email, password } });
+    state.me = await api("/api/auth/login", { method: "POST", body });
     closeLogin();
     renderAccount();
-    toast(
-      state.authMode === "register"
-        ? `注册成功，欢迎 ${state.me.masked_email}`
-        : `欢迎回来，${state.me.masked_email}`,
-      "ok",
-    );
+    toast(`欢迎，${state.me.masked_email}`, "ok");
     showView(state.view);
   } catch (err) {
+    if (err.status === 401 && /密码/.test(err.message)) {
+      $("admin-password-wrap").hidden = false;
+      $("login-password").focus();
+    }
     msgEl.textContent = err.message;
     msgEl.classList.add("error");
   }
@@ -641,12 +601,9 @@ function bindEvents() {
   $("detail-close").addEventListener("click", () => {
     $("detail-modal").hidden = true;
   });
-  $("tab-login").addEventListener("click", () => setAuthMode("login"));
-  $("tab-register").addEventListener("click", () => setAuthMode("register"));
   $("login-toggle").addEventListener("click", () => {
     const show = $("login-password").type === "password";
     $("login-password").type = show ? "text" : "password";
-    $("login-confirm").type = show ? "text" : "password";
     $("login-toggle").textContent = show ? "隐藏" : "显示";
   });
   $("login-submit").addEventListener("click", submitLogin);

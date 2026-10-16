@@ -53,36 +53,9 @@ class EvaluationResult(BaseModel):
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-class RegisterRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("email")
-    @classmethod
-    def _check_email(cls, value: str) -> str:
-        value = value.strip().lower()
-        if not EMAIL_RE.match(value):
-            raise ValueError("邮箱格式不正确")
-        return value
-
-    @field_validator("password")
-    @classmethod
-    def _check_password(cls, value: str) -> str:
-        problems: list[str] = []
-        if len(value) < 8:
-            problems.append("密码至少 8 位")
-        if not any(c.isalpha() for c in value):
-            problems.append("密码需包含字母")
-        if not any(c.isdigit() for c in value):
-            problems.append("密码需包含数字")
-        if problems:
-            raise ValueError("；".join(problems))
-        return value
-
-
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=1, max_length=128)
+    password: str | None = Field(default=None, max_length=128)
 
     @field_validator("email")
     @classmethod

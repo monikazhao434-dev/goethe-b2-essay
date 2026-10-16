@@ -2,7 +2,7 @@
 
 按歌德 B2 官方写作四维标准，用 DeepSeek 给作文打分：总分、四维分项、总评、德语改写示例与逐条纠错。
 
-**v2 能力**：邮箱 + 密码登录（注册/登录）· 每用户 10 次免费额度（成功才扣）· 评估异步任务化 · 个人历史（查看/删除/导出）· 意见反馈 · 后台数据集（统计/筛选/CSV）· RAG 检索附录 B 范文校准。
+**v2 能力**：邮箱直登（登录即注册，管理员邮箱密码登录）· 每用户 10 次免费额度（成功才扣）· 评估异步任务化 · 个人历史（查看/删除/导出）· 意见反馈 · 后台数据集（统计/筛选/CSV）· RAG 检索附录 B 范文校准。
 
 > 需求与规格见 `docs/PRD/`（总纲 `PRD.md`），检索设计见 `docs/RAG/`。评分结果仅作练习参考，非官方成绩。
 
@@ -24,6 +24,7 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8000
 | `DATABASE_URL` | 留空=本地 SQLite；生产=PostgreSQL 连接串 |
 | `JWT_SECRET` | 会话签名密钥，生产必须换长随机串 |
 | `ADMIN_EMAILS` | 后台管理员邮箱（逗号分隔） |
+| `ADMIN_PASSWORD` | 管理员登录密码（普通用户免密登录） |
 | `MOCK_EVALUATION=1` | 仅开发：不调 LLM，返回模拟评分 |
 
 ## 自测
@@ -37,8 +38,7 @@ python scripts/selftest.py  # 附录B范文解析 +（有 Key 时）真实评估
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/auth/register` | 邮箱+密码注册并登录，发放 10 次额度 |
-| POST | `/api/auth/login` | 邮箱+密码登录，写入 HttpOnly Cookie |
+| POST | `/api/auth/login` | 邮箱登录（普通用户免密，管理员邮箱需密码），写入 HttpOnly Cookie |
 | POST | `/api/auth/logout` | 退出 |
 | GET | `/api/me` | 当前用户 + 剩余额度 |
 | POST | `/api/feedback` | 提交意见反馈（可匿名/留邮箱） |

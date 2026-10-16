@@ -4,13 +4,13 @@
 
 ## 通用约定
 
-- 除 `POST /api/auth/register` 与 `POST /api/auth/login` 外，全部接口需要登录态（HttpOnly Cookie，前端 `credentials: "same-origin"` 即可自动携带）。
+- 除 `POST /api/auth/login` 与 `POST /api/feedback` 外，全部接口需要登录态（HttpOnly Cookie，前端 `credentials: "same-origin"` 即可自动携带）。
 - 错误返回 `{"detail": "中文提示"}`；状态码语义：400 参数错误、401 未登录或密码错误、402 额度不足、403 越权（含非管理员访问后台）、404 记录不存在、409 邮箱已注册、502 上游（模型）异常。
 
-## 注册与登录（流程 A）
+## 登录（流程 A）
 
-1. `POST /api/auth/register`，body `{"email":"you@example.com","password":"至少8位且含字母数字"}`。注册成功即登录，返回 `{email, masked_email, is_admin, quota:{total_free,used_free,remaining}}` 并写入会话 Cookie。
-2. `POST /api/auth/login`，body `{"email":"...","password":"..."}`。校验通过后返回同样结构并写入会话 Cookie。
+- `POST /api/auth/login`，body `{"email":"you@example.com"}`。普通用户免密登录，首次自动注册并发放 10 次额度，返回 `{email, masked_email, is_admin, quota:{total_free,used_free,remaining}}` 并写入会话 Cookie。
+- 如果邮箱在 `ADMIN_EMAILS` 中，需额外带 `password`（`{"email":"...","password":"..."}`）；初始密码为环境变量 `ADMIN_PASSWORD`，之后在数据库中哈希保存。
 
 ## 评估（流程 B）
 

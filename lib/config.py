@@ -53,6 +53,8 @@ COOKIE_SECURE = _env_bool("COOKIE_SECURE", False)
 
 # 管理员：邮箱逗号分隔
 ADMIN_EMAILS = {email.lower() for email in _env("ADMIN_EMAILS").split(",") if email.strip()}
+# 管理员登录密码（普通用户免密登录，只有 ADMIN_EMAILS 里的邮箱需要密码）
+ADMIN_PASSWORD = _env("ADMIN_PASSWORD")
 
 # 仅限本地开发：
 # MOCK_EVALUATION=1：不调 LLM，返回模拟评分结果（自测用）

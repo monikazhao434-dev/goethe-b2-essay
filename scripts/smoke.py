@@ -19,6 +19,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.as_posix()}"
 os.environ["MOCK_EVALUATION"] = "1"
 os.environ["MOCK_DELAY_SECONDS"] = "1"
 os.environ["ADMIN_EMAILS"] = "admin@example.com"
+os.environ["ADMIN_PASSWORD"] = "AdminPass1"
 os.environ["FREE_QUOTA_TOTAL"] = "2"
 os.environ["JWT_SECRET"] = "smoke-secret-0123456789abcdef0123456789abcdef"
 
@@ -39,8 +40,15 @@ def check(name: str, cond: bool, detail: str = "") -> None:
         print(f" FAIL  {name}  {detail[:200]}")
 
 
-def register(client: TestClient, email: str, password: str = "Passw0rd1") -> None:
-    resp = client.post("/api/auth/register", json={"email": email, "password": password})
+def login_email(client: TestClient, email: str) -> None:
+    resp = client.post("/api/auth/login", json={"email": email})
+    assert resp.status_code == 200, resp.text
+
+
+def login_admin(client: TestClient, email: str = "admin@example.com") -> None:
+    resp = client.post(
+        "/api/auth/login", json={"email": email, "password": "AdminPass1"}
+    )
     assert resp.status_code == 200, resp.text
 
 
@@ -61,7 +69,7 @@ def main() -> int:
         check("未登录访问 /api/me -> 401", client.get("/api/me").status_code == 401)
 
         # ---- 用户1：登录 + 额度 ----
-        register(client, "user1@example.com")
+        login_email(client, "user1@example.com")
         me = client.get("/api/me")
         check("登录即注册", me.status_code == 200 and me.json()["email"] == "user1@example.com")
         check("初始额度 2", me.json()["quota"]["remaining"] == 2, str(me.json()))
@@ -115,14 +123,18 @@ def main() -> int:
 
         # ---- 用户2：数据隔离 ----
         client.post("/api/auth/logout")
-        register(client, "user2@example.com")
+        login_email(client, "user2@example.com")
         check("用户2历史为空", client.get("/api/history").json()["total"] == 0)
         check("越权访问他人记录 -> 404", client.get(f"/api/history/{hid}").status_code == 404)
         check("普通用户访问后台 -> 403", client.get("/api/admin/stats").status_code == 403)
 
         # ---- 管理员 ----
         client.post("/api/auth/logout")
-        register(client, "admin@example.com")
+        check(
+            "管理员无密码 -> 401",
+            client.post("/api/auth/login", json={"email": "admin@example.com"}).status_code == 401,
+        )
+        login_admin(client)
         me = client.get("/api/me").json()
         check("管理员角色", me["is_admin"] is True)
         stats = client.get("/api/admin/stats")

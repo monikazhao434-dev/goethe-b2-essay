@@ -1,4 +1,4 @@
-"""邮箱 + 密码登录 / JWT 会话 / 管理员角色（docs/PRD/auth.md）。"""
+"""邮箱直登（登录即注册）/ 管理员密码登录 / JWT 会话 / 角色。"""
 from __future__ import annotations
 
 import hashlib
@@ -45,25 +45,48 @@ def verify_password(password: str, stored: str) -> bool:
     return secrets.compare_digest(digest.hex(), hashed)
 
 
-def register_user(db: Session, email: str, password: str) -> User:
+def login_by_email(db: Session, email: str, password: str | None = None) -> User:
+    """普通用户免密直登；ADMIN_EMAILS 里的邮箱必须密码登录。"""
     email = email.strip().lower()
-    if db.scalar(select(User).where(User.email == email)) is not None:
-        raise HTTPException(409, "该邮箱已注册，请直接登录")
-    user = User(email=email, password_hash=hash_password(password), last_login_at=utcnow())
-    db.add(user)
-    db.flush()
-    db.add(Quota(user_id=user.id, total_free=config.FREE_QUOTA_TOTAL, used_free=0))
-    db.commit()
-    db.refresh(user)
-    return user
-
-
-def authenticate_user(db: Session, email: str, password: str) -> User:
-    email = email.strip().lower()
+    is_admin = email in config.ADMIN_EMAILS
     user = db.scalar(select(User).where(User.email == email))
-    if user is None or not user.password_hash or not verify_password(password, user.password_hash):
-        raise HTTPException(401, "邮箱或密码错误")
-    user.last_login_at = utcnow()
+
+    if is_admin:
+        if not password:
+            raise HTTPException(401, "管理员账号，请输入密码登录")
+        if user is None:
+            if not config.ADMIN_PASSWORD:
+                raise HTTPException(401, "管理员初始密码未配置，请设置 ADMIN_PASSWORD")
+            if not secrets.compare_digest(password, config.ADMIN_PASSWORD):
+                raise HTTPException(401, "管理员密码错误")
+            user = User(email=email, password_hash=hash_password(password), last_login_at=utcnow())
+            db.add(user)
+            db.flush()
+            db.add(Quota(user_id=user.id, total_free=config.FREE_QUOTA_TOTAL, used_free=0))
+            db.commit()
+            db.refresh(user)
+            return user
+        if user.password_hash:
+            if not verify_password(password, user.password_hash):
+                raise HTTPException(401, "管理员密码错误")
+        else:
+            # 之前无密码的管理员账号：用 ADMIN_PASSWORD 初始化密码
+            if not config.ADMIN_PASSWORD or not secrets.compare_digest(password, config.ADMIN_PASSWORD):
+                raise HTTPException(401, "管理员密码错误")
+            user.password_hash = hash_password(password)
+        user.last_login_at = utcnow()
+        db.commit()
+        db.refresh(user)
+        return user
+
+    # 普通用户：免密直登，首次自动注册并发放额度
+    if user is None:
+        user = User(email=email, last_login_at=utcnow())
+        db.add(user)
+        db.flush()
+        db.add(Quota(user_id=user.id, total_free=config.FREE_QUOTA_TOTAL, used_free=0))
+    else:
+        user.last_login_at = utcnow()
     db.commit()
     db.refresh(user)
     return user

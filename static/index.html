@@ -180,22 +180,16 @@
 
   <div id="login-modal" class="modal-backdrop" hidden>
     <div class="modal">
-      <h2 id="login-title">登录</h2>
-      <p class="muted" id="login-subtitle">使用邮箱和密码登录。</p>
-      <div class="row">
-        <button id="tab-login" class="btn small primary">登录</button>
-        <button id="tab-register" class="btn small ghost">注册</button>
-      </div>
+      <h2>登录</h2>
+      <p class="muted">输入邮箱即可登录（管理员邮箱需输入密码）。</p>
       <label>邮箱</label>
       <input id="login-email" type="email" placeholder="you@example.com" autocomplete="email" />
-      <label>密码</label>
-      <div class="row tight">
-        <input id="login-password" type="password" placeholder="输入密码" autocomplete="current-password" />
-        <button type="button" id="login-toggle" class="btn small ghost">显示</button>
-      </div>
-      <div id="confirm-wrap" hidden>
-        <label>确认密码</label>
-        <input id="login-confirm" type="password" placeholder="再次输入密码" autocomplete="new-password" />
+      <div id="admin-password-wrap" hidden>
+        <label>管理员密码</label>
+        <div class="row tight">
+          <input id="login-password" type="password" placeholder="输入管理员密码" autocomplete="current-password" />
+          <button type="button" id="login-toggle" class="btn small ghost">显示</button>
+        </div>
       </div>
       <p id="login-msg" class="status"></p>
       <div class="row">
