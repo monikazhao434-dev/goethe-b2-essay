@@ -1,6 +1,20 @@
-let currentResult = null;
-let currentTask = "";
-let currentEssay = "";
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  me: null,
+  view: "home",
+  evalTaskId: null,
+  evalTimer: null,
+  evalStartedAt: 0,
+  historyPage: 1,
+  historyPageSize: 20,
+  adminPage: 1,
+  adminPageSize: 20,
+  adminItems: [],
+  sendTimer: null,
+};
 
 const TYPE_LABELS = {
   grammar: "语法",
@@ -12,153 +26,341 @@ const TYPE_LABELS = {
   other: "其他",
 };
 
-const $ = (id) => document.getElementById(id);
+const TEIL_LABELS = { teil1: "Teil 1 论坛帖", teil2: "Teil 2 正式邮件" };
 
-$("file").addEventListener("change", async (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  const text = await file.text();
-  $("essay").value = text;
-});
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
 
-$("clear-task").addEventListener("click", () => {
-  $("task").value = "";
-  $("task").focus();
-});
+function toast(message, type = "info") {
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  $("toast-root").appendChild(el);
+  setTimeout(() => el.remove(), 3800);
+}
 
-$("clear-essay").addEventListener("click", () => {
-  $("essay").value = "";
-  $("essay").focus();
-});
+async function api(path, options = {}) {
+  const opts = { credentials: "same-origin", headers: {}, ...options };
+  if (opts.body && typeof opts.body === "object") {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(path, opts);
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    data = {};
+  }
+  if (!res.ok) {
+    const detail = data.detail;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((d) => d.msg || JSON.stringify(d)).join("; ")
+          : data.message || `请求失败（${res.status}）`;
+    const err = new Error(message);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
 
-$("btn-clear-all").addEventListener("click", () => {
-  $("task").value = "";
-  $("essay").value = "";
-  $("file").value = "";
-  setStatus("已清空输入");
-});
+function fmtDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("zh-CN", { hour12: false });
+}
 
-$("btn-evaluate").addEventListener("click", async () => {
-  const task_text = $("task").value.trim();
-  const essay_text = $("essay").value.trim();
-  const teil =
-    document.querySelector('input[name="teil"]:checked')?.value || "teil1";
-  const provider =
-    document.querySelector('input[name="provider"]:checked')?.value || "deepseek";
-  if (!task_text || !essay_text) {
-    setStatus("请填写题目和作文", true);
+function fmtDuration(ms) {
+  if (ms == null) return "-";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+}
+
+/* ---------------- 账号状态 ---------------- */
+
+async function loadMe() {
+  try {
+    state.me = await api("/api/me");
+  } catch {
+    state.me = null;
+  }
+  renderAccount();
+}
+
+function renderAccount() {
+  const loggedIn = !!state.me;
+  $("login-btn").hidden = loggedIn;
+  $("logout-btn").hidden = !loggedIn;
+  $("user-chip").textContent = loggedIn ? state.me.masked_email : "";
+  $("user-chip").hidden = !loggedIn;
+  $("nav-admin").hidden = !(loggedIn && state.me.is_admin);
+
+  const badge = $("quota-badge");
+  if (loggedIn) {
+    const remaining = state.me.quota.remaining;
+    badge.hidden = false;
+    badge.textContent = `剩余免费次数：${remaining}`;
+    badge.classList.toggle("empty", remaining <= 0);
+  } else {
+    badge.hidden = true;
+  }
+  updateQuotaHint();
+}
+
+/* ---------------- 视图切换 ---------------- */
+
+const VIEW_INIT = {
+  home: () => {},
+  eval: () => {},
+  history: () => loadHistory(),
+  admin: () => {
+    const admin = state.me && state.me.is_admin;
+    $("admin-denied").hidden = admin;
+    $("admin-body").hidden = !admin;
+    if (admin) {
+      loadAdminStats();
+      loadAdminTable();
+    }
+  },
+};
+
+function showView(name) {
+  state.view = name;
+  document.querySelectorAll(".view").forEach((el) => {
+    el.hidden = el.id !== `view-${name}`;
+  });
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.nav === name);
+  });
+  const init = VIEW_INIT[name];
+  if (init) init();
+}
+
+/* ---------------- 登录弹窗 ---------------- */
+
+function openLogin(email = "") {
+  $("login-email").value = email;
+  $("login-code").value = "";
+  $("send-msg").textContent = "";
+  $("login-modal").hidden = false;
+  $("login-email").focus();
+}
+
+function closeLogin() {
+  $("login-modal").hidden = true;
+  if (state.sendTimer) {
+    clearInterval(state.sendTimer);
+    state.sendTimer = null;
+    $("send-code-btn").disabled = false;
+    $("send-code-btn").textContent = "发送验证码";
+  }
+}
+
+function startSendCountdown(seconds) {
+  let left = seconds;
+  $("send-code-btn").disabled = true;
+  $("send-code-btn").textContent = `${left}s 后重发`;
+  state.sendTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(state.sendTimer);
+      state.sendTimer = null;
+      $("send-code-btn").disabled = false;
+      $("send-code-btn").textContent = "发送验证码";
+      return;
+    }
+    $("send-code-btn").textContent = `${left}s 后重发`;
+  }, 1000);
+}
+
+async function sendCode() {
+  const email = $("login-email").value.trim();
+  const msgEl = $("send-msg");
+  msgEl.classList.remove("error", "ok");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    msgEl.textContent = "请输入正确的邮箱地址";
+    msgEl.classList.add("error");
+    return;
+  }
+  $("send-code-btn").disabled = true;
+  try {
+    const data = await api("/api/auth/send-code", { method: "POST", body: { email } });
+    msgEl.textContent = data.message || "验证码已发送";
+    msgEl.classList.add("ok");
+    startSendCountdown(60);
+  } catch (err) {
+    msgEl.textContent = err.message;
+    msgEl.classList.add("error");
+    $("send-code-btn").disabled = false;
+  }
+}
+
+async function submitLogin() {
+  const email = $("login-email").value.trim();
+  const code = $("login-code").value.trim();
+  const msgEl = $("send-msg");
+  msgEl.classList.remove("error", "ok");
+  if (!/^\d{6}$/.test(code)) {
+    msgEl.textContent = "请输入 6 位数字验证码";
+    msgEl.classList.add("error");
+    return;
+  }
+  try {
+    state.me = await api("/api/auth/login", { method: "POST", body: { email, code } });
+    closeLogin();
+    renderAccount();
+    toast(`欢迎，${state.me.masked_email}`, "ok");
+    showView(state.view);
+  } catch (err) {
+    msgEl.textContent = err.message;
+    msgEl.classList.add("error");
+  }
+}
+
+async function logout() {
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+  } catch {
+    /* 忽略：本地会话照常清除 */
+  }
+  state.me = null;
+  renderAccount();
+  showView("home");
+  toast("已退出登录");
+}
+
+/* ---------------- 评估 ---------------- */
+
+function updateQuotaHint() {
+  const el = $("quota-hint");
+  const loggedIn = !!state.me;
+  $("eval-login-hint").hidden = loggedIn;
+  if (!loggedIn) {
+    el.textContent = "登录后即可提交评估。";
+    return;
+  }
+  const remaining = state.me.quota.remaining;
+  if (remaining <= 0) {
+    el.textContent = "免费次数已用完，付费功能即将上线。";
+    el.classList.add("error");
+  } else {
+    el.textContent = `剩余免费次数：${remaining}（成功完成评估后扣除 1 次，失败不扣）。`;
+    el.classList.remove("error");
+  }
+}
+
+function updateEssayWords() {
+  const text = $("essay").value.trim();
+  const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+  $("essay-words").textContent = words ? `${words} 词` : "";
+}
+
+async function submitEvaluation() {
+  if (!state.me) {
+    toast("请先登录后再提交评估");
+    openLogin();
+    return;
+  }
+  if (state.me.quota.remaining <= 0) {
+    toast("免费次数已用完，付费功能即将上线", "error");
+    return;
+  }
+  const taskText = $("task").value.trim();
+  const essayText = $("essay").value.trim();
+  const teil = document.querySelector('input[name="teil"]:checked')?.value || "teil1";
+  if (!taskText || !essayText) {
+    toast("请填写题目和作文", "error");
     return;
   }
 
-  const modelName = provider === "gpt" ? "GPT-5.6 Sol" : "DeepSeek";
-  setStatus(`正在调用 ${modelName} 评估…`);
   $("btn-evaluate").disabled = true;
+  $("result").hidden = true;
+  $("result-empty").hidden = false;
   try {
-    const res = await fetch("/api/evaluate", {
+    const data = await api("/api/evaluations", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ task_text, essay_text, teil, provider }),
+      body: { task_text: taskText, essay_text: essayText, teil },
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const detail = data.detail;
-      const msg =
-        typeof detail === "string"
-          ? detail
-          : Array.isArray(detail)
-            ? detail.map((d) => d.msg || JSON.stringify(d)).join("; ")
-            : data.message || `请求失败 ${res.status}`;
-      throw new Error(msg);
+    if (data.existing) {
+      toast("已有评估任务进行中，继续等待结果");
     }
-    currentResult = data.result;
-    currentTask = task_text;
-    currentEssay = essay_text;
-    renderResult(currentResult);
-    $("btn-export").disabled = false;
-    setStatus(`完成：${currentResult.total_score}/${currentResult.max_total_score}`);
-    loadHistory();
+    startPolling(data.task_id);
   } catch (err) {
-    setStatus(err.message || String(err), true);
-  } finally {
     $("btn-evaluate").disabled = false;
+    if (err.status === 401) {
+      openLogin();
+    } else if (err.status === 402) {
+      toast(err.message, "error");
+      state.me.quota.remaining = 0;
+      renderAccount();
+    } else {
+      toast(err.message, "error");
+    }
   }
-});
-
-$("btn-export").addEventListener("click", () => {
-  if (!currentResult) return;
-  const text = formatReadableReport(currentResult, currentTask, currentEssay);
-  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `歌德B2评估报告-${Date.now()}.txt`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
-
-function setStatus(msg, isError = false) {
-  const el = $("status");
-  el.textContent = msg;
-  el.classList.toggle("error", isError);
 }
 
-function formatReadableReport(r, taskText = "", essayText = "") {
-  const meta = r.meta || {};
-  const lines = [];
-  lines.push("歌德 B2 作文评估报告");
-  lines.push("========================================");
-  lines.push(`考试级别：${meta.exam_level || "Goethe B2"}`);
-  lines.push(`模型：${meta.model || ""}`);
-  lines.push(`评分时间：${meta.scored_at || ""}`);
-  if (meta.task_title) lines.push(`题目标题：${meta.task_title}`);
-  lines.push("");
-  lines.push(`总分：${r.total_score} / ${r.max_total_score}`);
-  lines.push("");
-  lines.push("【分项得分】");
-  for (const s of r.subscores || []) {
-    lines.push(`- ${s.dimension}：${s.score}/${s.max_score}`);
-    if (s.comment) lines.push(`  说明：${s.comment}`);
-  }
-  lines.push("");
-  lines.push("【总评】");
-  lines.push(r.overall_comment || "（无）");
-  lines.push("");
-  lines.push("【改写示例（德语）】");
-  lines.push(r.rewrite_example || "（无）");
-  lines.push("");
-  lines.push("【问题与修改建议】（按行文顺序）");
-  const errors = r.errors || [];
-  if (!errors.length) {
-    lines.push("（无明显逐条问题）");
-  } else {
-    errors.forEach((e, i) => {
-      const label = TYPE_LABELS[e.type] || e.type || "其他";
-      lines.push(`${i + 1}. [${label}]`);
-      lines.push(`   原文：${e.original || ""}`);
-      lines.push(`   建议：${e.suggestion || ""}`);
-      lines.push(`   说明：${e.explanation || ""}`);
-    });
-  }
-  if (taskText.trim()) {
-    lines.push("");
-    lines.push("【写作题目】");
-    lines.push(taskText.trim());
-  }
-  if (essayText.trim()) {
-    lines.push("");
-    lines.push("【原文作文】");
-    lines.push(essayText.trim());
-  }
-  lines.push("");
-  lines.push("（本报告为练习参考，非官方成绩。）");
-  return lines.join("\n");
+function startPolling(taskId) {
+  state.evalTaskId = taskId;
+  state.evalStartedAt = Date.now();
+  $("eval-progress").hidden = false;
+  $("elapsed").textContent = "";
+  pollTask();
 }
 
-function renderResult(r) {
-  $("result-empty").classList.add("hidden");
-  const box = $("result");
-  box.classList.remove("hidden");
+async function pollTask() {
+  const taskId = state.evalTaskId;
+  if (!taskId) return;
+  const elapsed = Math.round((Date.now() - state.evalStartedAt) / 1000);
+  $("elapsed").textContent = elapsed ? `已等待 ${elapsed} 秒` : "";
+  try {
+    const data = await api(`/api/evaluations/${taskId}`);
+    if (data.status === "succeeded") {
+      stopPolling();
+      $("eval-progress").hidden = true;
+      renderResult(data.result, $("result"));
+      $("result-empty").hidden = true;
+      $("result").hidden = false;
+      await loadMe();
+      toast(`评估完成：${data.result.total_score}/${data.result.max_total_score}`, "ok");
+      return;
+    }
+    if (data.status === "failed") {
+      stopPolling();
+      $("eval-progress").hidden = true;
+      $("result-empty").textContent = `评估失败：${data.error || "请稍后重试"}`;
+      $("result-empty").hidden = false;
+      toast(data.error || "评估失败，请稍后重试", "error");
+      return;
+    }
+    state.evalTimer = setTimeout(pollTask, 2500);
+  } catch (err) {
+    if (err.status === 401) {
+      stopPolling();
+      openLogin();
+    } else {
+      state.evalTimer = setTimeout(pollTask, 3000);
+    }
+  }
+}
 
-  const subs = (r.subscores || [])
+function stopPolling() {
+  if (state.evalTimer) {
+    clearTimeout(state.evalTimer);
+    state.evalTimer = null;
+  }
+  state.evalTaskId = null;
+  $("btn-evaluate").disabled = false;
+}
+
+function renderResult(result, container) {
+  const subs = (result.subscores || [])
     .map(
       (s) => `<div class="subscore-item">
         <div class="dim">${escapeHtml(s.dimension)}：${s.score}/${s.max_score}</div>
@@ -167,9 +369,9 @@ function renderResult(r) {
     )
     .join("");
 
-  const errors = (r.errors || [])
+  const errors = (result.errors || [])
     .map((e) => {
-      const label = TYPE_LABELS[e.type] || e.type;
+      const label = TYPE_LABELS[e.type] || e.type || "其他";
       return `<li>
         <span class="tag">${escapeHtml(label)}</span>
         <div><strong>原文：</strong>${escapeHtml(e.original)}</div>
@@ -179,89 +381,320 @@ function renderResult(r) {
     })
     .join("");
 
-  const meta = r.meta || {};
-  box.innerHTML = `
+  const meta = result.meta || {};
+  container.innerHTML = `
     <div class="score-box">
-      <span class="num">${r.total_score}</span>
-      <span>/ ${r.max_total_score}</span>
+      <span class="num">${escapeHtml(result.total_score)}</span>
+      <span>/ ${escapeHtml(result.max_total_score)}</span>
     </div>
-    <p class="empty" style="padding-top:0">模型：${escapeHtml(meta.model || "")}</p>
+    <p class="muted">模型：${escapeHtml(meta.model || "")} · 评分时间：${escapeHtml(fmtDate(meta.scored_at))}</p>
     <div class="subscores">${subs}</div>
     <div class="block">
       <h3>总评</h3>
-      <p>${escapeHtml(r.overall_comment || "")}</p>
+      <p>${escapeHtml(result.overall_comment || "")}</p>
     </div>
     <div class="block">
       <h3>改写示例（德语）</h3>
-      <pre>${escapeHtml(r.rewrite_example || "")}</pre>
+      <pre>${escapeHtml(result.rewrite_example || "")}</pre>
     </div>
     <div class="block">
       <h3>问题与修改建议（按行文顺序）</h3>
       <ul class="errors">${errors || "<li>无明显逐条问题</li>"}</ul>
     </div>
   `;
+  container.hidden = false;
 }
 
+/* ---------------- 我的历史 ---------------- */
+
 async function loadHistory() {
-  const ul = $("history");
+  if (!state.me) {
+    $("history-list").innerHTML = '<div class="empty">请先登录后查看历史记录。</div>';
+    return;
+  }
   try {
-    const res = await fetch("/api/history");
-    const items = await res.json();
-    if (!items.length) {
-      ul.innerHTML = "<li class='empty'>暂无记录</li>";
-      return;
+    const data = await api(
+      `/api/history?page=${state.historyPage}&page_size=${state.historyPageSize}`
+    );
+    const list = $("history-list");
+    if (!data.items.length) {
+      list.innerHTML = '<div class="empty">暂无历史记录，去「开始评估」写一篇吧。</div>';
+    } else {
+      list.innerHTML = data.items
+        .map(
+          (item) => `<div class="history-item">
+            <div class="main" data-id="${item.id}">
+              <div class="title">${escapeHtml(item.task_text || "（无题目）")}</div>
+              <div class="meta">${escapeHtml(TEIL_LABELS[item.teil] || item.teil)} · ${escapeHtml(fmtDate(item.created_at))}${item.model ? " · " + escapeHtml(item.model) : ""}</div>
+            </div>
+            <span class="score">${item.total_score}/${item.max_total_score}</span>
+            <button class="btn small ghost act-detail" data-id="${item.id}">查看</button>
+            <button class="btn small ghost act-export" data-id="${item.id}">导出</button>
+            <button class="btn small danger act-delete" data-id="${item.id}">删除</button>
+          </div>`
+        )
+        .join("");
+      list.querySelectorAll(".main").forEach((el) => {
+        el.addEventListener("click", () => openHistoryDetail(el.dataset.id));
+      });
+      list.querySelectorAll(".act-detail").forEach((el) => {
+        el.addEventListener("click", () => openHistoryDetail(el.dataset.id));
+      });
+      list.querySelectorAll(".act-export").forEach((el) => {
+        el.addEventListener("click", () => download(`/api/history/${el.dataset.id}/export.txt`));
+      });
+      list.querySelectorAll(".act-delete").forEach((el) => {
+        el.addEventListener("click", () => deleteHistory(el.dataset.id));
+      });
     }
-    ul.innerHTML = items
-      .map(
-        (i) => `<li class="history-item">
-          <button type="button" class="load-btn" data-id="${i.id}">
-            <div>${escapeHtml(i.task_text || "(无题目)")}</div>
-            <div class="meta">${escapeHtml(i.created_at)} · ${i.total_score}/${i.max_total_score}${i.model ? " · " + escapeHtml(i.model) : ""}</div>
-          </button>
-          <button type="button" class="del-btn" data-del="${i.id}" title="删除" aria-label="删除记录">×</button>
-        </li>`
-      )
-      .join("");
-
-    ul.querySelectorAll("button.load-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const res = await fetch(`/api/history/${btn.dataset.id}`);
-        if (!res.ok) return;
-        const item = await res.json();
-        $("task").value = item.task_text;
-        $("essay").value = item.essay_text;
-        currentResult = item.result_json;
-        currentTask = item.task_text;
-        currentEssay = item.essay_text;
-        renderResult(currentResult);
-        $("btn-export").disabled = false;
-        setStatus("已载入历史记录");
-      });
-    });
-
-    ul.querySelectorAll("button.del-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("确定删除这条历史记录？")) return;
-        const res = await fetch(`/api/history/${btn.dataset.del}`, { method: "DELETE" });
-        if (!res.ok) {
-          setStatus("删除失败", true);
-          return;
-        }
-        setStatus("已删除历史记录");
-        loadHistory();
-      });
-    });
-  } catch {
-    ul.innerHTML = "<li class='empty'>历史加载失败</li>";
+    const pages = Math.max(1, Math.ceil(data.total / state.historyPageSize));
+    $("history-page").textContent = `第 ${data.page} / ${pages} 页（共 ${data.total} 条）`;
+    $("history-prev").disabled = data.page <= 1;
+    $("history-next").disabled = data.page >= pages;
+  } catch (err) {
+    if (err.status === 401) {
+      $("history-list").innerHTML = '<div class="empty">请先登录后查看历史记录。</div>';
+      openLogin();
+    } else {
+      $("history-list").innerHTML = `<div class="empty">历史加载失败：${escapeHtml(err.message)}</div>`;
+    }
   }
 }
 
-function escapeHtml(s) {
-  return String(s)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+async function openHistoryDetail(id) {
+  try {
+    const item = await api(`/api/history/${id}`);
+    $("detail-title").textContent = "历史记录详情";
+    const body = $("detail-body");
+    body.innerHTML = `
+      <div class="block essay"><h3>题目</h3><pre>${escapeHtml(item.task_text)}</pre></div>
+      <div class="block essay"><h3>作文</h3><pre>${escapeHtml(item.essay_text)}</pre></div>
+      <div id="detail-result" class="block"></div>
+    `;
+    renderResult(item.result, $("detail-result"));
+    $("detail-modal").hidden = false;
+  } catch (err) {
+    if (err.status === 401) openLogin();
+    else toast(err.message, "error");
+  }
 }
 
-loadHistory();
+async function deleteHistory(id) {
+  if (!window.confirm("确定删除这条历史记录？（后台数据仍会保留）")) return;
+  try {
+    await api(`/api/history/${id}`, { method: "DELETE" });
+    toast("已删除记录", "ok");
+    loadHistory();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+function download(url) {
+  const a = document.createElement("a");
+  a.href = url;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/* ---------------- 后台 ---------------- */
+
+async function loadAdminStats() {
+  try {
+    const stats = await api("/api/admin/stats");
+    $("admin-stats").innerHTML = [
+      ["注册用户数", stats.user_count],
+      ["评估总数", stats.evaluation_count],
+      ["人均评估次数", stats.avg_evaluations_per_user],
+      ["额度耗尽用户数", stats.quota_exhausted_users],
+      ["平均总分", stats.avg_total_score],
+    ]
+      .map(
+        ([label, num]) =>
+          `<div class="stat-card"><div class="num">${escapeHtml(num)}</div><div class="label">${label}</div></div>`
+      )
+      .join("");
+  } catch (err) {
+    if (err.status === 401) openLogin();
+    else toast(err.message, "error");
+  }
+}
+
+function adminFilters() {
+  const params = new URLSearchParams();
+  const fields = {
+    email: $("f-email").value.trim(),
+    teil: $("f-teil").value,
+    model: $("f-model").value.trim(),
+    min_score: $("f-min").value,
+    max_score: $("f-max").value,
+    date_from: $("f-from").value,
+    date_to: $("f-to").value,
+  };
+  Object.entries(fields).forEach(([key, value]) => {
+    if (value !== "") params.set(key, value);
+  });
+  return params;
+}
+
+async function loadAdminTable() {
+  try {
+    const params = adminFilters();
+    params.set("page", state.adminPage);
+    params.set("page_size", state.adminPageSize);
+    const data = await api(`/api/admin/evaluations?${params.toString()}`);
+    state.adminItems = data.items || [];
+    const tbody = $("admin-tbody");
+    if (!data.items.length) {
+      tbody.innerHTML = '<tr><td colspan="10" class="empty">无匹配记录</td></tr>';
+    } else {
+      tbody.innerHTML = data.items
+        .map(
+          (row) => `<tr>
+            <td title="${escapeHtml(row.id)}">${escapeHtml(row.id.slice(0, 8))}</td>
+            <td>${escapeHtml(row.user_email)}</td>
+            <td>${escapeHtml(TEIL_LABELS[row.teil] || row.teil)}</td>
+            <td><span class="tag-status ${row.status}">${escapeHtml(row.status)}</span></td>
+            <td>${escapeHtml(row.model || "-")}</td>
+            <td class="num">${row.total_score ?? "-"}/${row.max_total_score ?? "-"}</td>
+            <td title="${escapeHtml(row.subscores)}">${escapeHtml((row.subscores || "").slice(0, 30))}${(row.subscores || "").length > 30 ? "…" : ""}</td>
+            <td class="num">${fmtDuration(row.duration_ms)}</td>
+            <td>${escapeHtml(fmtDate(row.created_at))}</td>
+            <td><button class="btn small ghost admin-detail" data-id="${row.id}">查看</button></td>
+          </tr>`
+        )
+        .join("");
+      tbody.querySelectorAll(".admin-detail").forEach((el) => {
+        el.addEventListener("click", () => openAdminDetail(el.dataset.id));
+      });
+    }
+    const pages = Math.max(1, Math.ceil(data.total / state.adminPageSize));
+    $("admin-page").textContent = `第 ${data.page} / ${pages} 页（共 ${data.total} 条）`;
+    $("admin-prev").disabled = data.page <= 1;
+    $("admin-next").disabled = data.page >= pages;
+  } catch (err) {
+    if (err.status === 401) openLogin();
+    else toast(err.message, "error");
+  }
+}
+
+function openAdminDetail(id) {
+  const row = state.adminItems.find((r) => r.id === id);
+  if (!row) {
+    toast("记录不存在或已不在当前筛选结果中", "error");
+    return;
+  }
+  $("detail-title").textContent = `后台记录 ${row.id.slice(0, 8)}`;
+  $("detail-body").innerHTML = `
+    <p class="muted">用户：${escapeHtml(row.user_email)} · 题型：${escapeHtml(TEIL_LABELS[row.teil] || row.teil)} · 模型：${escapeHtml(row.model || "-")} · 状态：${escapeHtml(row.status)} · ${escapeHtml(fmtDate(row.created_at))}</p>
+    <div class="block essay"><h3>题目</h3><pre>${escapeHtml(row.task_text)}</pre></div>
+    <div class="block essay"><h3>作文</h3><pre>${escapeHtml(row.essay_text)}</pre></div>
+    <div id="admin-detail-result" class="block"></div>
+  `;
+  const box = $("admin-detail-result");
+  if (row.total_score != null) {
+    box.innerHTML = `<div class="score-box"><span class="num">${escapeHtml(row.total_score)}</span><span>/ ${escapeHtml(row.max_total_score)}</span></div>
+      <p>四维分项：${escapeHtml(row.subscores)}</p>
+      <p class="muted">耗时 ${fmtDuration(row.duration_ms)}${row.cost_est != null ? ` · 成本估算 ¥${row.cost_est}` : ""}</p>`;
+  } else if (row.status === "failed") {
+    box.innerHTML = `<p class="status error">评估失败：${escapeHtml(row.error || "-")}</p>`;
+  }
+  $("detail-modal").hidden = false;
+}
+
+function exportCsv() {
+  const params = adminFilters();
+  download(`/api/admin/evaluations/export.csv?${params.toString()}`);
+}
+
+/* ---------------- 事件绑定与初始化 ---------------- */
+
+function bindEvents() {
+  document.querySelectorAll("[data-nav]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const name = el.dataset.nav;
+      if (name === "eval" && !state.me) {
+        showView("eval");
+        return;
+      }
+      showView(name);
+    });
+  });
+
+  $("login-btn").addEventListener("click", () => openLogin());
+  $("eval-login-btn").addEventListener("click", () => openLogin());
+  $("logout-btn").addEventListener("click", logout);
+  $("login-close").addEventListener("click", closeLogin);
+  $("login-modal").addEventListener("click", (e) => {
+    if (e.target === $("login-modal")) closeLogin();
+  });
+  $("detail-modal").addEventListener("click", (e) => {
+    if (e.target === $("detail-modal")) $("detail-modal").hidden = true;
+  });
+  $("detail-close").addEventListener("click", () => {
+    $("detail-modal").hidden = true;
+  });
+  $("send-code-btn").addEventListener("click", sendCode);
+  $("login-submit").addEventListener("click", submitLogin);
+  $("login-code").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitLogin();
+  });
+
+  $("btn-evaluate").addEventListener("click", submitEvaluation);
+  $("btn-clear").addEventListener("click", () => {
+    $("task").value = "";
+    $("essay").value = "";
+    $("file").value = "";
+    updateEssayWords();
+  });
+  $("essay").addEventListener("input", updateEssayWords);
+  $("file").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    $("essay").value = await file.text();
+    updateEssayWords();
+    toast("已载入文件内容");
+  });
+
+  $("history-refresh").addEventListener("click", () => loadHistory());
+  $("history-prev").addEventListener("click", () => {
+    state.historyPage = Math.max(1, state.historyPage - 1);
+    loadHistory();
+  });
+  $("history-next").addEventListener("click", () => {
+    state.historyPage += 1;
+    loadHistory();
+  });
+
+  $("admin-query").addEventListener("click", () => {
+    state.adminPage = 1;
+    loadAdminTable();
+  });
+  $("admin-reset").addEventListener("click", () => {
+    ["f-email", "f-model", "f-min", "f-max", "f-from", "f-to"].forEach((id) => {
+      $(id).value = "";
+    });
+    $("f-teil").value = "";
+    state.adminPage = 1;
+    loadAdminTable();
+  });
+  $("admin-export").addEventListener("click", exportCsv);
+  $("admin-prev").addEventListener("click", () => {
+    state.adminPage = Math.max(1, state.adminPage - 1);
+    loadAdminTable();
+  });
+  $("admin-next").addEventListener("click", () => {
+    state.adminPage += 1;
+    loadAdminTable();
+  });
+}
+
+async function init() {
+  bindEvents();
+  updateEssayWords();
+  await loadMe();
+  showView("home");
+}
+
+document.addEventListener("DOMContentLoaded", init);

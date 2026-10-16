@@ -3,69 +3,208 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>歌德 B2 作文评估</title>
+  <title>歌德 B2 作文智能评估</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <header class="top">
-    <h1>歌德 B2 作文评估</h1>
-    <p class="sub">DeepSeek / GPT-5.6 Sol · 按官方写作四维标准评分 · 非官方成绩替代</p>
+  <header class="topbar">
+    <div class="brand" data-nav="home">✍️ 歌德 B2 作文智能评估</div>
+    <nav class="nav">
+      <button class="nav-btn active" data-nav="home">首页</button>
+      <button class="nav-btn" data-nav="eval">开始评估</button>
+      <button class="nav-btn" data-nav="history">我的历史</button>
+      <button class="nav-btn" data-nav="admin" id="nav-admin" hidden>后台</button>
+    </nav>
+    <div class="account">
+      <span id="quota-badge" class="quota-badge" hidden></span>
+      <span id="user-chip" class="user-chip"></span>
+      <button id="login-btn" class="btn small">登录 / 注册</button>
+      <button id="logout-btn" class="btn small ghost" hidden>退出</button>
+    </div>
   </header>
 
-  <main class="layout">
-    <section class="panel input-panel">
-      <h2>1. 输入</h2>
-
-      <label>评分模型</label>
-      <div class="row teil-row">
-        <label class="radio"><input type="radio" name="provider" value="deepseek" checked /> DeepSeek V4 Flash</label>
-        <label class="radio"><input type="radio" name="provider" value="gpt" /> GPT-5.6 Sol（medium）</label>
+  <main class="container">
+    <section id="view-home" class="view">
+      <div class="hero">
+        <h1>按官方标准，给歌德 B2 作文打分</h1>
+        <p class="lead">粘贴题目与作文，AI 按官方四维评分标准给出总分、分项得分、评语、德语改写示例与逐条纠错。</p>
+        <div class="hero-actions">
+          <button class="btn big" data-nav="eval">开始评估</button>
+          <button class="btn big ghost" data-nav="history">我的历史</button>
+        </div>
+        <p class="disclaimer">⚠️ 本平台结果仅为练习参考，<strong>非官方成绩</strong>。</p>
       </div>
 
-      <label>题型</label>
-      <div class="row teil-row">
-        <label class="radio"><input type="radio" name="teil" value="teil1" checked /> Teil 1 论坛帖（满分60）</label>
-        <label class="radio"><input type="radio" name="teil" value="teil2" /> Teil 2 正式邮件（满分40）</label>
+      <div class="cards">
+        <div class="card">
+          <h3>1. 邮箱登录</h3>
+          <p>邮箱 + 6 位验证码，登录即注册，账号以邮箱唯一。</p>
+        </div>
+        <div class="card">
+          <h3>2. 提交作文</h3>
+          <p>选择 Teil 1 论坛帖或 Teil 2 正式邮件，粘贴题目与作文。</p>
+        </div>
+        <div class="card">
+          <h3>3. 查看结果</h3>
+          <p>四维分项分、总评、德语改写示例与按行文顺序的错误列表。</p>
+        </div>
+        <div class="card">
+          <h3>4. 回看历史</h3>
+          <p>每用户 2 次免费评估；历史记录可回看、删除与导出报告。</p>
+        </div>
       </div>
 
-      <div class="field-head">
-        <label for="task">写作题目</label>
-        <button type="button" class="icon-clear" id="clear-task" title="清空题目" aria-label="清空题目">×</button>
+      <div class="panel">
+        <h2>使用说明</h2>
+        <ul class="notes">
+          <li>评分维度：Aufgaben-erfüllung、Kohärenz、Wortschatz、Strukturen。</li>
+          <li>Teil 1 满分 60（约 150 词），Teil 2 满分 40（约 100 词）。</li>
+          <li>评分严格、语气克制，不虚高分数；评语中文，改写示例德语。</li>
+          <li>每个账号终身 2 次免费评估；失败、超时不扣次数。</li>
+          <li>本平台不提供官方成绩证明，结果仅作练习参考。</li>
+        </ul>
       </div>
-      <textarea id="task" rows="6" placeholder="粘贴歌德 B2 写作题（含内容点）…"></textarea>
-
-      <div class="field-head">
-        <label for="essay">作文正文</label>
-        <button type="button" class="icon-clear" id="clear-essay" title="清空作文" aria-label="清空作文">×</button>
-      </div>
-      <textarea id="essay" rows="12" placeholder="粘贴德语作文…"></textarea>
-
-      <div class="row">
-        <label class="file-btn">
-          上传 .txt
-          <input type="file" id="file" accept=".txt,text/plain" hidden />
-        </label>
-        <button id="btn-evaluate" type="button">开始评估</button>
-        <button id="btn-clear-all" type="button" class="btn-secondary">清空全部输入</button>
-      </div>
-      <p id="status" class="status" aria-live="polite"></p>
     </section>
 
-    <section class="panel result-panel">
-      <div class="result-head">
-        <h2>2. 评估结果</h2>
-        <button id="btn-export" type="button" disabled>导出报告</button>
+    <section id="view-eval" class="view" hidden>
+      <div id="eval-login-hint" class="notice" hidden>
+        提交评估前请先登录。<button class="btn small" id="eval-login-btn">去登录</button>
       </div>
-      <div id="result-empty" class="empty">提交后显示总分、分项分、评语、改写与错误列表</div>
-      <div id="result" class="result hidden"></div>
+      <div class="grid-2">
+        <section class="panel">
+          <h2>提交评估</h2>
+          <label>题型</label>
+          <div class="seg">
+            <label class="radio"><input type="radio" name="teil" value="teil1" checked /> Teil 1 论坛帖（满分60）</label>
+            <label class="radio"><input type="radio" name="teil" value="teil2" /> Teil 2 正式邮件（满分40）</label>
+          </div>
+
+          <label for="task">写作题目</label>
+          <textarea id="task" rows="6" placeholder="粘贴歌德 B2 写作题（含内容点）…"></textarea>
+
+          <div class="field-head">
+            <label for="essay">作文正文</label>
+            <span id="essay-words" class="muted"></span>
+          </div>
+          <textarea id="essay" rows="12" placeholder="粘贴德语作文…"></textarea>
+
+          <div class="row">
+            <label class="file-btn">
+              上传 .txt
+              <input type="file" id="file" accept=".txt,text/plain" hidden />
+            </label>
+            <button id="btn-evaluate" class="btn primary">开始评估</button>
+            <button id="btn-clear" class="btn ghost">清空</button>
+          </div>
+          <p id="quota-hint" class="status"></p>
+          <div id="eval-progress" class="progress" hidden>
+            <div class="spinner"></div>
+            <div>评估中，请稍候（通常 1–3 分钟）…<br /><span id="elapsed" class="muted"></span></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>评估结果</h2>
+          <div id="result-empty" class="empty">提交后显示总分、分项分、评语、改写与错误列表</div>
+          <div id="result" hidden></div>
+        </section>
+      </div>
     </section>
 
-    <section class="panel history-panel">
-      <h2>3. 历史记录</h2>
-      <ul id="history" class="history"></ul>
+    <section id="view-history" class="view" hidden>
+      <div class="panel">
+        <div class="head-row">
+          <h2>我的历史</h2>
+          <button id="history-refresh" class="btn small ghost">刷新</button>
+        </div>
+        <div id="history-list" class="history-list"></div>
+        <div class="pager">
+          <button id="history-prev" class="btn small ghost">上一页</button>
+          <span id="history-page" class="muted"></span>
+          <button id="history-next" class="btn small ghost">下一页</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-admin" class="view" hidden>
+      <div id="admin-denied" class="notice" hidden>无权访问后台（需要管理员账号）。</div>
+      <div id="admin-body" hidden>
+        <div id="admin-stats" class="stats-grid"></div>
+        <div class="panel">
+          <div class="head-row">
+            <h2>全量评估记录</h2>
+            <button id="admin-export" class="btn small">导出 CSV</button>
+          </div>
+          <div class="filters">
+            <input id="f-email" placeholder="用户邮箱（模糊）" />
+            <select id="f-teil">
+              <option value="">全部题型</option>
+              <option value="teil1">Teil 1</option>
+              <option value="teil2">Teil 2</option>
+            </select>
+            <input id="f-model" placeholder="模型" />
+            <input id="f-min" type="number" step="0.5" placeholder="最低分" />
+            <input id="f-max" type="number" step="0.5" placeholder="最高分" />
+            <input id="f-from" type="date" title="开始日期" />
+            <input id="f-to" type="date" title="结束日期" />
+            <button id="admin-query" class="btn small">查询</button>
+            <button id="admin-reset" class="btn small ghost">重置</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>记录ID</th><th>用户</th><th>题型</th><th>状态</th><th>模型</th>
+                  <th>总分</th><th>四维分项</th><th>耗时</th><th>时间</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="admin-tbody"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <button id="admin-prev" class="btn small ghost">上一页</button>
+            <span id="admin-page" class="muted"></span>
+            <button id="admin-next" class="btn small ghost">下一页</button>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 
+  <footer class="footer">
+    歌德 B2 作文智能评估 · 评估结果仅作练习参考，非官方成绩 · 作文内容仅用于产品评估与内部分析
+  </footer>
+
+  <div id="login-modal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <h2>邮箱登录 / 注册</h2>
+      <p class="muted">未注册邮箱将自动创建账号（登录即注册），每个账号 2 次免费评估。</p>
+      <label>邮箱</label>
+      <div class="row tight">
+        <input id="login-email" type="email" placeholder="you@example.com" autocomplete="email" />
+        <button id="send-code-btn" class="btn">发送验证码</button>
+      </div>
+      <label>验证码（6 位）</label>
+      <input id="login-code" inputmode="numeric" maxlength="6" placeholder="输入邮件中的 6 位验证码" autocomplete="one-time-code" />
+      <p id="send-msg" class="status"></p>
+      <div class="row">
+        <button id="login-submit" class="btn primary">登录</button>
+        <button id="login-close" class="btn ghost">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="detail-modal" class="modal-backdrop" hidden>
+    <div class="modal wide">
+      <div class="head-row">
+        <h2 id="detail-title">记录详情</h2>
+        <button id="detail-close" class="btn small ghost">关闭</button>
+      </div>
+      <div id="detail-body"></div>
+    </div>
+  </div>
+
+  <div id="toast-root" class="toast-root"></div>
   <script src="/static/app.js"></script>
 </body>
 </html>
