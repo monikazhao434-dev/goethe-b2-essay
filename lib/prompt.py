@@ -1,11 +1,11 @@
-"""附录A（Excel）评分标准嵌入系统提示词。"""
+"""提示词组装：附录A（docs/RAG）评分标准 + 附录B参考范文块 嵌入系统提示词。"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
-APPENDIX_A_PATH = DOCS_DIR / "appendix-a-scoring.md"
+APPENDIX_A_PATH = DOCS_DIR / "RAG" / "appendix-a-scoring.md"
 
 # 与附件A一致
 TEIL1_MAX = {
@@ -26,11 +26,34 @@ TEIL_TOTAL = {"teil1": 60, "teil2": 40}
 
 def load_appendix_a() -> str:
     if APPENDIX_A_PATH.exists():
-        return APPENDIX_A_PATH.read_text(encoding="utf-8")
-    return "按附件A：Teil1满分60，Teil2满分40，四维评分。"
+        return APPENDIX_A_PATH.read_text(encoding="utf-8").strip()
+    return ""
 
 
-def build_system_prompt(teil: str) -> str:
+def _format_samples_block(samples: list) -> str:
+    """把检索到的参考范文组装进 system 提示词（仅作标尺与校准）。"""
+    if not samples:
+        return ""
+    parts: list[str] = []
+    for sample in samples:
+        part = f"【{getattr(sample, 'title', '')}】"
+        total = getattr(sample, "total_score", None)
+        if total is not None:
+            part += f"（总分 {total}）"
+        subs = getattr(sample, "subscores", {}) or {}
+        if subs:
+            part += "\n参考分项：" + "；".join(f"{k} {v}" for k, v in subs.items())
+        part += f"\n正文：\n{getattr(sample, 'essay', '')}"
+        parts.append(part)
+    return (
+        "\n\n===== 参考范文（仅作评分标尺与校准）=====\n"
+        + "\n\n".join(parts)
+        + "\n\n注意：范文只用于校准评分尺度、结构与语域，不是题目答案；"
+        "主题不同时只借鉴结构、语域与表达档次，不得照搬内容。"
+    )
+
+
+def build_system_prompt(teil: str, samples: list | None = None) -> str:
     if teil == "teil2":
         max_map = TEIL2_MAX
         total = 40
@@ -45,6 +68,7 @@ def build_system_prompt(teil: str) -> str:
     caps = "\n".join(
         f"- {k}：最高可给 {v - 0.5}（禁止给到满分 {v}）" for k, v in max_map.items()
     )
+    sample_block = _format_samples_block(samples or [])
 
     return f"""你是一名歌德 B2（Goethe-Zertifikat B2）作文评分教师。
 本次只评【{teil_label}】。
@@ -52,6 +76,7 @@ def build_system_prompt(teil: str) -> str:
 
 ===== 附录A：评分标准 =====
 {load_appendix_a()}
+{sample_block}
 
 ===== 评分与纠错原则（必须遵守）=====
 1. 分项评语：不必每个维度都硬性纠错。某一维度（如词汇）若无明显问题，可如实写「无明显大问题 / 无重大错误」；只在确实有问题时指出问题。

@@ -1,4 +1,4 @@
-"""用附件B（Word）样文自测。优先读 docs/附件B*.docx，否则读 appendix-b-samples.md。
+"""用附件B（Word）样文自测。优先读 docs/RAG/appendix-b-samples.md，否则读 docs/RAG/附件B*.docx。
 
 用法：
   1. 在项目根目录创建 .env，写入 DEEPSEEK_API_KEY=sk-xxx
@@ -33,7 +33,7 @@ def load_samples_from_docx() -> list[dict]:
     except ImportError:
         return []
 
-    paths = list(DOCS.glob("附件B*.docx"))
+    paths = list((DOCS / "RAG").glob("附件B*.docx"))
     if not paths:
         return []
     # 跳过 Word 临时锁文件
@@ -73,7 +73,7 @@ def load_samples_from_docx() -> list[dict]:
 
 
 def load_samples_from_md() -> list[dict]:
-    md = (DOCS / "appendix-b-samples.md").read_text(encoding="utf-8")
+    md = (DOCS / "RAG" / "appendix-b-samples.md").read_text(encoding="utf-8")
     samples = []
     for m in re.finditer(
         r"## (Teil\s*[12]\s*范文\d[^\n]*)\n+.*?```\n(.+?)\n```",

@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 
 import httpx
 
-from .prompt import TEIL1_MAX, TEIL2_MAX, TEIL_TOTAL, build_system_prompt, build_user_prompt
+from .prompt import TEIL1_MAX, TEIL2_MAX, TEIL_TOTAL
+from .rag import build_eval_messages
 from .schema import EvaluationResult
 
 
@@ -125,7 +126,7 @@ async def _chat_completions(
     provider_label: str,
     timeout: float = 300.0,
     retries: int = 1,
-) -> str:
+) -> tuple[str, dict]:
     url = base_url.rstrip("/")
     if not url.endswith("/v1"):
         if "openai.com" in url and not url.endswith("/v1"):
@@ -161,7 +162,9 @@ async def _chat_completions(
 
         body = resp.json()
         try:
-            return body["choices"][0]["message"]["content"]
+            content = body["choices"][0]["message"]["content"]
+            usage = body.get("usage") or {}
+            return content, usage
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"{provider_label} 响应格式异常: {body}") from exc
 
@@ -170,11 +173,11 @@ async def _chat_completions(
     raise LLMError(f"{provider_label} 请求失败")
 
 
-async def evaluate_with_deepseek(
+async def _evaluate_with_deepseek(
     task_text: str,
     essay_text: str,
     teil: str = "teil1",
-) -> EvaluationResult:
+) -> tuple[EvaluationResult, dict]:
     api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     if not api_key:
         raise LLMError("未配置 DEEPSEEK_API_KEY，请在项目根目录 .env 中设置")
@@ -185,15 +188,12 @@ async def evaluate_with_deepseek(
 
     payload = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": build_system_prompt(teil)},
-            {"role": "user", "content": build_user_prompt(task_text, essay_text, teil)},
-        ],
+        "messages": build_eval_messages(task_text, essay_text, teil),
         "temperature": 0.2,
         "response_format": {"type": "json_object"},
         "thinking": {"type": "disabled"},
     }
-    content = await _chat_completions(
+    content, usage = await _chat_completions(
         base_url=base_url,
         api_key=api_key,
         payload=payload,
@@ -201,14 +201,23 @@ async def evaluate_with_deepseek(
         timeout=180.0,
         retries=0,
     )
-    return _normalize_result(_extract_json(content), task_text, model, teil)
+    return _normalize_result(_extract_json(content), task_text, model, teil), usage
 
 
-async def evaluate_with_gpt(
+async def evaluate_with_deepseek(
     task_text: str,
     essay_text: str,
     teil: str = "teil1",
 ) -> EvaluationResult:
+    result, _ = await _evaluate_with_deepseek(task_text, essay_text, teil=teil)
+    return result
+
+
+async def _evaluate_with_gpt(
+    task_text: str,
+    essay_text: str,
+    teil: str = "teil1",
+) -> tuple[EvaluationResult, dict]:
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise LLMError("未配置 OPENAI_API_KEY，请在项目根目录 .env 中设置")
@@ -221,16 +230,13 @@ async def evaluate_with_gpt(
 
     payload = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": build_system_prompt(teil)},
-            {"role": "user", "content": build_user_prompt(task_text, essay_text, teil)},
-        ],
+        "messages": build_eval_messages(task_text, essay_text, teil),
         "response_format": {"type": "json_object"},
         "reasoning_effort": effort,
     }
 
     try:
-        content = await _chat_completions(
+        content, usage = await _chat_completions(
             base_url=base_url,
             api_key=api_key,
             payload=payload,
@@ -243,7 +249,7 @@ async def evaluate_with_gpt(
         if effort == "high" and ("超时" in str(first_err) or "504" in str(first_err)):
             payload["reasoning_effort"] = "medium"
             effort = "medium"
-            content = await _chat_completions(
+            content, usage = await _chat_completions(
                 base_url=base_url,
                 api_key=api_key,
                 payload=payload,
@@ -255,7 +261,16 @@ async def evaluate_with_gpt(
             raise
 
     display_model = f"{model} (effort={effort})"
-    return _normalize_result(_extract_json(content), task_text, display_model, teil)
+    return _normalize_result(_extract_json(content), task_text, display_model, teil), usage
+
+
+async def evaluate_with_gpt(
+    task_text: str,
+    essay_text: str,
+    teil: str = "teil1",
+) -> EvaluationResult:
+    result, _ = await _evaluate_with_gpt(task_text, essay_text, teil=teil)
+    return result
 
 
 async def evaluate_essay(
@@ -267,3 +282,15 @@ async def evaluate_essay(
     if provider == "gpt":
         return await evaluate_with_gpt(task_text, essay_text, teil=teil)
     return await evaluate_with_deepseek(task_text, essay_text, teil=teil)
+
+
+async def evaluate_essay_with_usage(
+    task_text: str,
+    essay_text: str,
+    teil: str = "teil1",
+    provider: str = "deepseek",
+) -> tuple[EvaluationResult, dict]:
+    """评估并返回 (结果, LLM usage)，供任务层做耗时/成本记录。"""
+    if provider == "gpt":
+        return await _evaluate_with_gpt(task_text, essay_text, teil=teil)
+    return await _evaluate_with_deepseek(task_text, essay_text, teil=teil)
