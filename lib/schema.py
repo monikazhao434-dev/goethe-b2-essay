@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 ErrorType = Literal[
@@ -49,16 +50,37 @@ class EvaluationResult(BaseModel):
     meta: Meta
 
 
-class EvaluateRequest(BaseModel):
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class SendCodeRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not EMAIL_RE.match(value):
+            raise ValueError("邮箱格式不正确")
+        return value
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    code: str = Field(pattern=r"^\d{6}$")
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not EMAIL_RE.match(value):
+            raise ValueError("邮箱格式不正确")
+        return value
+
+
+class CreateEvaluationRequest(BaseModel):
+    """创建评估任务。provider 不对外暴露（本版本仅 DeepSeek，GPT 对普通用户隐藏）。"""
+
     task_text: str = Field(min_length=1)
     essay_text: str = Field(min_length=1)
-    teil: str = Field(default="teil1", description="teil1 或 teil2")
-    provider: Provider = Field(default="deepseek", description="deepseek 或 gpt")
-
-
-class HistoryItem(BaseModel):
-    id: str
-    task_text: str
-    essay_text: str
-    result_json: EvaluationResult
-    created_at: str
+    teil: Literal["teil1", "teil2"] = Field(default="teil1", description="teil1 或 teil2")
