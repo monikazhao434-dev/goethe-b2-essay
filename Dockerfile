@@ -1,3 +1,10 @@
+FROM node:24-slim AS frontend-build
+WORKDIR /fe
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -13,6 +20,7 @@ COPY lib ./lib
 COPY static ./static
 COPY docs ./docs
 COPY data ./data
+COPY --from=frontend-build /fe/dist ./frontend/dist
 RUN mkdir -p /app/data
 
 # 云平台会注入 PORT

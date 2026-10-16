@@ -32,6 +32,7 @@ from lib.schema import CreateEvaluationRequest, LoginRequest, SendCodeRequest
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
+FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 
 @asynccontextmanager
@@ -44,12 +45,6 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="歌德 B2 作文智能评估", version="2.0.0", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
-
-
-@app.get("/")
-def index():
-    return FileResponse(STATIC / "index.html")
 
 
 @app.get("/api/health")
@@ -301,3 +296,15 @@ def api_admin_export_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="evaluations_export.csv"'},
     )
+
+
+# 前端托管：优先 React 构建产物（单域名、无 CORS），未构建则回退旧 static 页面。
+# 必须放在所有 API 路由之后注册，避免抢占 /api 路径。
+if FRONTEND_DIST.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
+else:
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html")

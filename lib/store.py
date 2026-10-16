@@ -286,12 +286,33 @@ def admin_stats(db: Session) -> dict:
     avg_score = db.scalar(
         select(func.avg(_total_score_expr())).where(Evaluation.status == "succeeded")
     )
+    score_values = db.execute(
+        select(_total_score_expr()).where(Evaluation.status == "succeeded")
+    ).scalars().all()
+    buckets = {"0-19": 0, "20-29": 0, "30-39": 0, "40-49": 0, "50-60": 0}
+    for value in score_values:
+        v = float(value or 0)
+        if v < 20:
+            key = "0-19"
+        elif v < 30:
+            key = "20-29"
+        elif v < 40:
+            key = "30-39"
+        elif v < 50:
+            key = "40-49"
+        else:
+            key = "50-60"
+        buckets[key] += 1
     return {
         "user_count": user_count,
         "evaluation_count": eval_total,
         "avg_evaluations_per_user": round(eval_total / user_count, 2) if user_count else 0.0,
         "quota_exhausted_users": exhausted,
         "avg_total_score": round(float(avg_score or 0), 2),
+        "score_distribution": [
+            {"range": key, "count": buckets[key]}
+            for key in ("0-19", "20-29", "30-39", "40-49", "50-60")
+        ],
     }
 
 

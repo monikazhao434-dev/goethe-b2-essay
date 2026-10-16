@@ -69,12 +69,12 @@ lib/
   store.py         数据访问：额度原子扣减/任务/历史/后台
   auth.py          验证码/频控/JWT/角色
   tasks.py         进程内异步评估执行器
-static/            前端 SPA（原生 JS；React 迁移见后续迭代）
+frontend/          React 18 + TS + Vite 前端（构建产物 frontend/dist 由后端托管）
+static/            旧版静态页（本地未构建 React 时的回退）
 scripts/           smoke 冒烟 / selftest 范文自测
 ```
 
 ## 已知后续迭代
 
-- 前端迁移 React 18 + TS + Vite（PRD tech-stack.md；当前环境无 npm，先以原生 JS 实现全部流程与接口契约）。
 - Alembic 迁移脚本（当前启动时 `create_all`）。
 - 图形验证码防刷、SSE 推送（v2 可选）。
