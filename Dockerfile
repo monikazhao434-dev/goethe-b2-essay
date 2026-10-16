@@ -19,7 +19,6 @@ COPY app.py .
 COPY lib ./lib
 COPY static ./static
 COPY docs ./docs
-COPY data ./data
 COPY --from=frontend-build /fe/dist ./frontend/dist
 RUN mkdir -p /app/data
 
