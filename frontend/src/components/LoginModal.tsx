@@ -13,6 +13,12 @@ const emailSchema = z.object({
   confirm: z.string().optional(),
 });
 
+const registerPasswordSchema = z
+  .string()
+  .min(8, "密码至少 8 位")
+  .regex(/[A-Za-z]/, "密码需包含字母")
+  .regex(/\d/, "密码需包含数字");
+
 type LoginForm = z.infer<typeof emailSchema>;
 
 export default function LoginModal({ onClose }: { onClose: () => void }) {
@@ -20,19 +26,13 @@ export default function LoginModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const schema = useMemo(() => {
     return mode === "register"
       ? emailSchema
-          .extend({ password: z.string().min(8, "密码至少 8 位，且包含字母和数字") })
+          .extend({ password: registerPasswordSchema })
           .superRefine((values, ctx) => {
-            if (!/[A-Za-z]/.test(values.password) || !/\d/.test(values.password)) {
-              ctx.addIssue({
-                code: "custom",
-                path: ["password"],
-                message: "密码需同时包含字母和数字",
-              });
-            }
             if (values.confirm !== values.password) {
               ctx.addIssue({ code: "custom", path: ["confirm"], message: "两次输入的密码不一致" });
             }
@@ -96,18 +96,33 @@ export default function LoginModal({ onClose }: { onClose: () => void }) {
         {errors.email && <p className="status error">{errors.email.message}</p>}
 
         <label>密码</label>
-        <input
-          type="password"
-          placeholder={mode === "register" ? "至少 8 位，包含字母和数字" : "输入密码"}
-          autoComplete={mode === "register" ? "new-password" : "current-password"}
-          {...register("password")}
-        />
+        <div className="row tight">
+          <input
+            type={showPassword ? "text" : "password"}
+            placeholder={mode === "register" ? "至少 8 位，包含字母和数字，可含特殊字符" : "输入密码"}
+            autoComplete={mode === "register" ? "new-password" : "current-password"}
+            {...register("password")}
+          />
+          <button type="button" className="btn small ghost" onClick={() => setShowPassword((v) => !v)}>
+            {showPassword ? "隐藏" : "显示"}
+          </button>
+        </div>
         {errors.password && <p className="status error">{errors.password.message}</p>}
 
         {mode === "register" && (
           <>
             <label>确认密码</label>
-            <input type="password" placeholder="再次输入密码" autoComplete="new-password" {...register("confirm")} />
+            <div className="row tight">
+              <input
+                type={showPassword ? "text" : "password"}
+                placeholder="再次输入密码"
+                autoComplete="new-password"
+                {...register("confirm")}
+              />
+              <button type="button" className="btn small ghost" onClick={() => setShowPassword((v) => !v)}>
+                {showPassword ? "隐藏" : "显示"}
+              </button>
+            </div>
             {errors.confirm && <p className="status error">{errors.confirm.message}</p>}
           </>
         )}

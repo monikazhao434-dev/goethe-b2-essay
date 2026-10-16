@@ -166,7 +166,7 @@ function setAuthMode(mode) {
   $("login-subtitle").textContent =
     mode === "register" ? "注册即获得 10 次免费评估额度。" : "使用邮箱和密码登录。";
   $("confirm-wrap").hidden = mode !== "register";
-  $("login-password").placeholder = mode === "register" ? "至少 8 位，包含字母和数字" : "输入密码";
+  $("login-password").placeholder = mode === "register" ? "至少 8 位，包含字母和数字，可含特殊字符" : "输入密码";
   $("login-password").autocomplete = mode === "register" ? "new-password" : "current-password";
   $("login-submit").textContent = mode === "register" ? "注册并登录" : "登录";
   $("tab-login").classList.toggle("primary", mode === "login");
@@ -187,8 +187,18 @@ async function submitLogin() {
     return;
   }
   if (state.authMode === "register") {
-    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-      msgEl.textContent = "密码至少 8 位，且包含字母和数字";
+    if (password.length < 8) {
+      msgEl.textContent = "密码至少 8 位";
+      msgEl.classList.add("error");
+      return;
+    }
+    if (!/[A-Za-z]/.test(password)) {
+      msgEl.textContent = "密码需包含字母";
+      msgEl.classList.add("error");
+      return;
+    }
+    if (!/\d/.test(password)) {
+      msgEl.textContent = "密码需包含数字";
       msgEl.classList.add("error");
       return;
     }
@@ -633,6 +643,12 @@ function bindEvents() {
   });
   $("tab-login").addEventListener("click", () => setAuthMode("login"));
   $("tab-register").addEventListener("click", () => setAuthMode("register"));
+  $("login-toggle").addEventListener("click", () => {
+    const show = $("login-password").type === "password";
+    $("login-password").type = show ? "text" : "password";
+    $("login-confirm").type = show ? "text" : "password";
+    $("login-toggle").textContent = show ? "隐藏" : "显示";
+  });
   $("login-submit").addEventListener("click", submitLogin);
   $("login-password").addEventListener("keydown", (e) => {
     if (e.key === "Enter") submitLogin();

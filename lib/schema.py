@@ -68,8 +68,15 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def _check_password(cls, value: str) -> str:
-        if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
-            raise ValueError("密码需至少 8 位，且同时包含字母和数字")
+        problems: list[str] = []
+        if len(value) < 8:
+            problems.append("密码至少 8 位")
+        if not any(c.isalpha() for c in value):
+            problems.append("密码需包含字母")
+        if not any(c.isdigit() for c in value):
+            problems.append("密码需包含数字")
+        if problems:
+            raise ValueError("；".join(problems))
         return value
 
 
