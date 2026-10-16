@@ -8,6 +8,7 @@ const state = {
   evalTaskId: null,
   evalTimer: null,
   evalStartedAt: 0,
+  lastResultId: null,
   historyPage: 1,
   historyPageSize: 20,
   adminPage: 1,
@@ -282,6 +283,7 @@ async function submitEvaluation() {
 
   $("btn-evaluate").disabled = true;
   $("result").hidden = true;
+  $("result-actions").hidden = true;
   $("result-empty").hidden = false;
   try {
     const data = await api("/api/evaluations", {
@@ -324,9 +326,11 @@ async function pollTask() {
     if (data.status === "succeeded") {
       stopPolling();
       $("eval-progress").hidden = true;
+      state.lastResultId = taskId;
       renderResult(data.result, $("result"));
       $("result-empty").hidden = true;
       $("result").hidden = false;
+      $("result-actions").hidden = false;
       await loadMe();
       toast(`评估完成：${data.result.total_score}/${data.result.max_total_score}`, "ok");
       return;
@@ -334,6 +338,7 @@ async function pollTask() {
     if (data.status === "failed") {
       stopPolling();
       $("eval-progress").hidden = true;
+      $("result-actions").hidden = true;
       $("result-empty").textContent = `评估失败：${data.error || "请稍后重试"}`;
       $("result-empty").hidden = false;
       toast(data.error || "评估失败，请稍后重试", "error");
@@ -647,6 +652,12 @@ function bindEvents() {
     $("essay").value = "";
     $("file").value = "";
     updateEssayWords();
+    $("result").hidden = true;
+    $("result-actions").hidden = true;
+    $("result-empty").hidden = false;
+  });
+  $("btn-export-eval").addEventListener("click", () => {
+    if (state.lastResultId) download(`/api/history/${state.lastResultId}/export.txt`);
   });
   $("essay").addEventListener("input", updateEssayWords);
   $("file").addEventListener("change", async (e) => {

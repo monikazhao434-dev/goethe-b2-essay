@@ -1,6 +1,7 @@
 """数据访问层：用户额度 / 评估任务 / 历史 / 后台查询（docs/PRD/data-model.md）。"""
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Float, func, select, update
@@ -14,6 +15,15 @@ from .schema import EvaluationResult
 
 class QuotaExceeded(Exception):
     pass
+
+
+_user_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _lock_for(user_id: str) -> threading.Lock:
+    with _locks_guard:
+        return _user_locks.setdefault(user_id, threading.Lock())
 
 
 def get_quota_row(db: Session, user_id: str) -> Quota:
@@ -72,6 +82,22 @@ def create_evaluation(
     db.commit()
     db.refresh(row)
     return row
+
+
+def submit_evaluation(
+    db: Session,
+    user_id: str,
+    teil: str,
+    task_text: str,
+    essay_text: str,
+) -> tuple[Evaluation, bool]:
+    """防并发穿透：进程内按用户加锁，重复提交只进入一次评估与扣费流程。"""
+    with _lock_for(user_id):
+        existing = find_active_task(db, user_id)
+        if existing is not None:
+            return existing, True
+        row = create_evaluation(db, user_id, teil, task_text, essay_text)
+        return row, False
 
 
 def mark_running(db: Session, task_id: str) -> None:

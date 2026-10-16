@@ -114,14 +114,14 @@ async def api_create_evaluation(
     if body.teil not in ("teil1", "teil2"):
         raise HTTPException(400, "题型无效")
 
-    # 防重复提交：已有进行中的任务时复用该任务，仅一次进入评估与扣费流程
-    existing = store.find_active_task(db, user.id)
-    if existing is not None:
-        return {"task_id": existing.id, "status": existing.status, "existing": True}
     try:
-        row = store.create_evaluation(db, user.id, body.teil, task_text, essay_text)
+        row, existed = store.submit_evaluation(
+            db, user.id, body.teil, task_text, essay_text
+        )
     except store.QuotaExceeded as exc:
         raise HTTPException(402, str(exc)) from exc
+    if existed:
+        return {"task_id": row.id, "status": row.status, "existing": True}
     tasks.enqueue(row.id)
     return {"task_id": row.id, "status": row.status, "existing": False}
 
