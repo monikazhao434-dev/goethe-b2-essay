@@ -26,7 +26,7 @@ export default function Home() {
       <div className="cards">
         <div className="card">
           <h3>1. 邮箱登录</h3>
-          <p>邮箱 + 6 位验证码，登录即注册，账号以邮箱唯一。</p>
+          <p>邮箱 + 密码登录，首次注册即获得 2 次免费评估额度。</p>
         </div>
         <div className="card">
           <h3>2. 提交作文</h3>

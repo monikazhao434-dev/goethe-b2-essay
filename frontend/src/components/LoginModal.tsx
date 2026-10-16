@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -9,68 +9,64 @@ import { useApp } from "../App";
 
 const emailSchema = z.object({
   email: z.string().regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, "请输入正确的邮箱地址"),
-});
-const loginSchema = emailSchema.extend({
-  code: z.string().regex(/^\d{6}$/, "请输入 6 位数字验证码"),
+  password: z.string().min(1, "请输入密码"),
+  confirm: z.string().optional(),
 });
 
-type LoginForm = z.infer<typeof loginSchema>;
+type LoginForm = z.infer<typeof emailSchema>;
 
 export default function LoginModal({ onClose }: { onClose: () => void }) {
   const { refreshMe, toast } = useApp();
   const queryClient = useQueryClient();
-  const [step, setStep] = useState<1 | 2>(1);
-  const [msg, setMsg] = useState("");
-  const [msgType, setMsgType] = useState<"ok" | "error">("ok");
-  const [countdown, setCountdown] = useState(0);
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [error, setError] = useState("");
+
+  const schema = useMemo(() => {
+    return mode === "register"
+      ? emailSchema
+          .extend({ password: z.string().min(8, "密码至少 8 位，且包含字母和数字") })
+          .superRefine((values, ctx) => {
+            if (!/[A-Za-z]/.test(values.password) || !/\d/.test(values.password)) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["password"],
+                message: "密码需同时包含字母和数字",
+              });
+            }
+            if (values.confirm !== values.password) {
+              ctx.addIssue({ code: "custom", path: ["confirm"], message: "两次输入的密码不一致" });
+            }
+          })
+      : emailSchema;
+  }, [mode]);
 
   const {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<LoginForm>({ resolver: zodResolver(loginSchema) });
+  } = useForm<LoginForm>({ resolver: zodResolver(schema) });
 
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [countdown]);
-
-  const sendCode = useMutation({
-    mutationFn: (email: string) =>
-      api<{ ok: boolean; message: string }>("/api/auth/send-code", {
-        method: "POST",
-        body: { email },
-      }),
-    onSuccess: (data) => {
-      setMsg(data.message || "验证码已发送");
-      setMsgType("ok");
-      setStep(2);
-      setCountdown(60);
-    },
-    onError: (err) => {
-      setMsg(err instanceof Error ? err.message : "发送失败");
-      setMsgType("error");
-    },
-  });
-
-  const login = useMutation({
+  const mutation = useMutation({
     mutationFn: (form: LoginForm) =>
-      api<Me>("/api/auth/login", { method: "POST", body: form }),
+      api<Me>(mode === "register" ? "/api/auth/register" : "/api/auth/login", {
+        method: "POST",
+        body: { email: form.email, password: form.password },
+      }),
     onSuccess: (data) => {
       queryClient.setQueryData(["me"], data);
       refreshMe();
-      toast(`欢迎，${data.masked_email}`, "ok");
+      toast(mode === "register" ? `注册成功，欢迎 ${data.masked_email}` : `欢迎回来，${data.masked_email}`, "ok");
       onClose();
     },
     onError: (err) => {
-      setMsg(err instanceof Error ? err.message : "登录失败");
-      setMsgType("error");
+      setError(err instanceof Error ? err.message : "操作失败");
     },
   });
 
-  const onSendCode = handleSubmit((form) => sendCode.mutate(form.email));
-  const onLogin = handleSubmit((form) => login.mutate(form));
+  const onSubmit = handleSubmit((form) => {
+    setError("");
+    mutation.mutate(form);
+  });
 
   return (
     <div
@@ -80,41 +76,48 @@ export default function LoginModal({ onClose }: { onClose: () => void }) {
       }}
     >
       <div className="modal">
-        <h2>邮箱登录 / 注册</h2>
-        <p className="muted">未注册邮箱将自动创建账号（登录即注册），每个账号 2 次免费评估。</p>
-        <label>邮箱</label>
-        <div className="row tight">
-          <input
-            type="email"
-            placeholder="you@example.com"
-            autoComplete="email"
-            {...register("email")}
-          />
-          <button className="btn" disabled={sendCode.isPending || countdown > 0} onClick={onSendCode}>
-            {countdown > 0 ? `${countdown}s 后重发` : "发送验证码"}
+        <h2>{mode === "register" ? "注册账号" : "登录"}</h2>
+        <p className="muted">
+          {mode === "register"
+            ? "注册即获得 2 次免费评估额度。"
+            : "使用邮箱和密码登录，登录后即可提交评估。"}
+        </p>
+        <div className="row" style={{ marginTop: 0 }}>
+          <button className={`btn small ${mode === "login" ? "primary" : "ghost"}`} onClick={() => { setMode("login"); setError(""); }}>
+            登录
+          </button>
+          <button className={`btn small ${mode === "register" ? "primary" : "ghost"}`} onClick={() => { setMode("register"); setError(""); }}>
+            注册
           </button>
         </div>
+
+        <label>邮箱</label>
+        <input type="email" placeholder="you@example.com" autoComplete="email" {...register("email")} />
         {errors.email && <p className="status error">{errors.email.message}</p>}
-        {step === 2 && (
+
+        <label>密码</label>
+        <input
+          type="password"
+          placeholder={mode === "register" ? "至少 8 位，包含字母和数字" : "输入密码"}
+          autoComplete={mode === "register" ? "new-password" : "current-password"}
+          {...register("password")}
+        />
+        {errors.password && <p className="status error">{errors.password.message}</p>}
+
+        {mode === "register" && (
           <>
-            <label>验证码（6 位）</label>
-            <input
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="输入 6 位数字验证码"
-              autoComplete="one-time-code"
-              {...register("code")}
-            />
-            {errors.code && <p className="status error">{errors.code.message}</p>}
+            <label>确认密码</label>
+            <input type="password" placeholder="再次输入密码" autoComplete="new-password" {...register("confirm")} />
+            {errors.confirm && <p className="status error">{errors.confirm.message}</p>}
           </>
         )}
-        {msg && <p className={`status ${msgType}`}>{msg}</p>}
+
+        {error && <p className="status error">{error}</p>}
+
         <div className="row">
-          {step === 2 && (
-            <button className="btn primary" disabled={login.isPending} onClick={onLogin}>
-              登录
-            </button>
-          )}
+          <button className="btn primary" disabled={mutation.isPending} onClick={onSubmit}>
+            {mode === "register" ? "注册并登录" : "登录"}
+          </button>
           <button className="btn ghost" onClick={onClose}>
             取消
           </button>

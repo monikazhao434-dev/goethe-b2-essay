@@ -54,18 +54,8 @@ COOKIE_SECURE = _env_bool("COOKIE_SECURE", False)
 # 管理员：邮箱逗号分隔
 ADMIN_EMAILS = {email.lower() for email in _env("ADMIN_EMAILS").split(",") if email.strip()}
 
-# 邮件 SMTP（Resend / SendGrid / 阿里云邮件推送等）
-SMTP_HOST = _env("SMTP_HOST")
-SMTP_PORT = _env_int("SMTP_PORT", 465)
-SMTP_USER = _env("SMTP_USER")
-SMTP_PASSWORD = _env("SMTP_PASSWORD")
-SMTP_FROM = _env("SMTP_FROM")
-SMTP_USE_TLS = _env_bool("SMTP_USE_TLS", True)
-
 # 仅限本地开发：
-# CODE_DEV_MODE=1：未配置 SMTP 时，验证码写日志并随 send-code 接口返回
 # MOCK_EVALUATION=1：不调 LLM，返回模拟评分结果（自测用）
-CODE_DEV_MODE = _env_bool("CODE_DEV_MODE", False)
 MOCK_EVALUATION = _env_bool("MOCK_EVALUATION", False)
 MOCK_DELAY_SECONDS = _env_float("MOCK_DELAY_SECONDS", 0.0)
 

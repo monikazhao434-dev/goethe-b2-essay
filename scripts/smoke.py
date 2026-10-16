@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import os
-import re
 import sys
 import tempfile
 import time
@@ -17,7 +16,6 @@ sys.path.insert(0, str(ROOT))
 
 _tmp_db = Path(tempfile.gettempdir()) / f"gb2_smoke_{os.getpid()}.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.as_posix()}"
-os.environ["CODE_DEV_MODE"] = "1"
 os.environ["MOCK_EVALUATION"] = "1"
 os.environ["MOCK_DELAY_SECONDS"] = "1"
 os.environ["ADMIN_EMAILS"] = "admin@example.com"
@@ -40,13 +38,8 @@ def check(name: str, cond: bool, detail: str = "") -> None:
         print(f" FAIL  {name}  {detail[:200]}")
 
 
-def login(client: TestClient, email: str) -> None:
-    resp = client.post("/api/auth/send-code", json={"email": email})
-    assert resp.status_code == 200, resp.text
-    match = re.search(r"\d{6}", resp.json()["message"])
-    assert match, "开发模式响应中未找到验证码"
-    code = match.group(0)
-    resp = client.post("/api/auth/login", json={"email": email, "code": code})
+def register(client: TestClient, email: str, password: str = "Passw0rd1") -> None:
+    resp = client.post("/api/auth/register", json={"email": email, "password": password})
     assert resp.status_code == 200, resp.text
 
 
@@ -67,14 +60,11 @@ def main() -> int:
         check("未登录访问 /api/me -> 401", client.get("/api/me").status_code == 401)
 
         # ---- 用户1：登录 + 额度 ----
-        login(client, "user1@example.com")
+        register(client, "user1@example.com")
         me = client.get("/api/me")
         check("登录即注册", me.status_code == 200 and me.json()["email"] == "user1@example.com")
         check("初始额度 2", me.json()["quota"]["remaining"] == 2, str(me.json()))
         check("非管理员", me.json()["is_admin"] is False)
-        resp = client.post("/api/auth/send-code", json={"email": "user1@example.com"})
-        check("60秒重发限流 429", resp.status_code == 429, str(resp.status_code))
-
         # ---- 评估任务（MOCK）----
         payload = {
             "task_text": "Sie schreiben einen Forumsbeitrag zum Thema Alkoholkonsum.",
@@ -124,14 +114,14 @@ def main() -> int:
 
         # ---- 用户2：数据隔离 ----
         client.post("/api/auth/logout")
-        login(client, "user2@example.com")
+        register(client, "user2@example.com")
         check("用户2历史为空", client.get("/api/history").json()["total"] == 0)
         check("越权访问他人记录 -> 404", client.get(f"/api/history/{hid}").status_code == 404)
         check("普通用户访问后台 -> 403", client.get("/api/admin/stats").status_code == 403)
 
         # ---- 管理员 ----
         client.post("/api/auth/logout")
-        login(client, "admin@example.com")
+        register(client, "admin@example.com")
         me = client.get("/api/me").json()
         check("管理员角色", me["is_admin"] is True)
         stats = client.get("/api/admin/stats")

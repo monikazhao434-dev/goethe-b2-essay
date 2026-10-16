@@ -53,8 +53,9 @@ class EvaluationResult(BaseModel):
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-class SendCodeRequest(BaseModel):
+class RegisterRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=128)
 
     @field_validator("email")
     @classmethod
@@ -64,10 +65,17 @@ class SendCodeRequest(BaseModel):
             raise ValueError("邮箱格式不正确")
         return value
 
+    @field_validator("password")
+    @classmethod
+    def _check_password(cls, value: str) -> str:
+        if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
+            raise ValueError("密码需至少 8 位，且同时包含字母和数字")
+        return value
+
 
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
-    code: str = Field(pattern=r"^\d{6}$")
+    password: str = Field(min_length=1, max_length=128)
 
     @field_validator("email")
     @classmethod

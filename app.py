@@ -17,18 +17,18 @@ from sqlalchemy.orm import Session
 
 from lib import config, store, tasks
 from lib.auth import (
+    authenticate_user,
     clear_session_cookie,
-    create_auth_code,
     create_token,
     get_admin_user,
     get_current_user,
     mask_email,
+    register_user,
     set_session_cookie,
-    verify_login,
 )
 from lib.db import User, get_db, init_db
 from lib.report import format_readable_report
-from lib.schema import CreateEvaluationRequest, LoginRequest, SendCodeRequest
+from lib.schema import CreateEvaluationRequest, LoginRequest, RegisterRequest
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -62,13 +62,18 @@ def me_payload(user: User, db: Session) -> dict:
     }
 
 
-# ---------- 认证（流程 A） ----------
+# ---------- 认证（邮箱 + 密码） ----------
 
 
-@app.post("/api/auth/send-code")
-def api_send_code(body: SendCodeRequest, db: Session = Depends(get_db)):
-    message = create_auth_code(db, body.email)
-    return {"ok": True, "message": message}
+@app.post("/api/auth/register")
+def api_register(
+    body: RegisterRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    user = register_user(db, body.email, body.password)
+    set_session_cookie(response, create_token(user.id))
+    return me_payload(user, db)
 
 
 @app.post("/api/auth/login")
@@ -77,7 +82,7 @@ def api_login(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    user = verify_login(db, body.email, body.code)
+    user = authenticate_user(db, body.email, body.password)
     set_session_cookie(response, create_token(user.id))
     return me_payload(user, db)
 

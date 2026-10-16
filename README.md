@@ -2,7 +2,7 @@
 
 按歌德 B2 官方写作四维标准，用 DeepSeek 给作文打分：总分、四维分项、总评、德语改写示例与逐条纠错。
 
-**v2 能力**：邮箱验证码登录（登录即注册）· 每用户 2 次免费额度（成功才扣）· 评估异步任务化 · 个人历史（查看/删除/导出）· 后台数据集（统计/筛选/CSV）· RAG 检索附录 B 范文校准。
+**v2 能力**：邮箱 + 密码登录（注册/登录）· 每用户 2 次免费额度（成功才扣）· 评估异步任务化 · 个人历史（查看/删除/导出）· 后台数据集（统计/筛选/CSV）· RAG 检索附录 B 范文校准。
 
 > 需求与规格见 `docs/PRD/`（总纲 `PRD.md`），检索设计见 `docs/RAG/`。评分结果仅作练习参考，非官方成绩。
 
@@ -10,7 +10,7 @@
 
 ```bash
 python -m pip install -r requirements.txt
-copy .env.example .env   # 填入 DEEPSEEK_API_KEY；本地体验可加 CODE_DEV_MODE=1、MOCK_EVALUATION=1
+copy .env.example .env   # 填入 DEEPSEEK_API_KEY；本地体验可加 MOCK_EVALUATION=1
 python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
@@ -24,8 +24,6 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8000
 | `DATABASE_URL` | 留空=本地 SQLite；生产=PostgreSQL 连接串 |
 | `JWT_SECRET` | 会话签名密钥，生产必须换长随机串 |
 | `ADMIN_EMAILS` | 后台管理员邮箱（逗号分隔） |
-| `SMTP_HOST/PORT/USER/PASSWORD/FROM` | 验证码邮件；未配置时接口返回 502 |
-| `CODE_DEV_MODE=1` | 仅开发：未配置 SMTP 时验证码随接口返回 |
 | `MOCK_EVALUATION=1` | 仅开发：不调 LLM，返回模拟评分 |
 
 ## 自测
@@ -39,8 +37,8 @@ python scripts/selftest.py  # 附录B范文解析 +（有 Key 时）真实评估
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/auth/send-code` | 发送验证码（60s 重发限制、每日 10 次） |
-| POST | `/api/auth/login` | 验证码登录/注册，写入 HttpOnly Cookie |
+| POST | `/api/auth/register` | 邮箱+密码注册并登录，发放 2 次额度 |
+| POST | `/api/auth/login` | 邮箱+密码登录，写入 HttpOnly Cookie |
 | POST | `/api/auth/logout` | 退出 |
 | GET | `/api/me` | 当前用户 + 剩余额度 |
 | POST | `/api/evaluations` | 创建评估任务（额度不足 402），后台执行 |
@@ -67,7 +65,7 @@ lib/
   deepseek.py      LLM 调用与结果归一化（四维/禁满分/0.5粒度）
   db.py            SQLAlchemy 数据层（users/quota/auth_codes/evaluations）
   store.py         数据访问：额度原子扣减/任务/历史/后台
-  auth.py          验证码/频控/JWT/角色
+  auth.py          密码哈希/JWT/角色
   tasks.py         进程内异步评估执行器
 frontend/          React 18 + TS + Vite 前端（构建产物 frontend/dist 由后端托管）
 static/            旧版静态页（本地未构建 React 时的回退）
@@ -77,4 +75,4 @@ scripts/           smoke 冒烟 / selftest 范文自测
 ## 已知后续迭代
 
 - Alembic 迁移脚本（当前启动时 `create_all`）。
-- 图形验证码防刷、SSE 推送（v2 可选）。
+- SSE 推送（v2 可选）。
