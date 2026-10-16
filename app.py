@@ -1,23 +1,49 @@
+"""歌德 B2 作文智能评估平台（v2 多用户版）FastAPI 入口。
+
+接口契约见 docs/PRD/api.md（api工作流.md）：
+登录/额度/评估任务轮询/历史/导出/后台，均需登录；后台需管理员角色。
+"""
 from __future__ import annotations
 
+import csv
+import io
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
 
-from lib.deepseek import LLMError, evaluate_essay
+from lib import config, store, tasks
+from lib.auth import (
+    clear_session_cookie,
+    create_auth_code,
+    create_token,
+    get_admin_user,
+    get_current_user,
+    mask_email,
+    set_session_cookie,
+    verify_login,
+)
+from lib.db import User, get_db, init_db
 from lib.report import format_readable_report
-from lib.schema import EvaluateRequest
-from lib.store import add_history, delete_history, get_history, list_history
-
-load_dotenv()
+from lib.schema import CreateEvaluationRequest, LoginRequest, SendCodeRequest
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 
-app = FastAPI(title="歌德 B2 作文评估", version="1.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    recovered = tasks.recover_interrupted()
+    if recovered:
+        print(f"[startup] 恢复 {recovered} 个中断的评估任务为 failed")
+    yield
+
+
+app = FastAPI(title="歌德 B2 作文智能评估", version="2.0.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -28,64 +54,250 @@ def index():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "goethe-b2-essay"}
+    return {"ok": True, "service": "goethe-b2-essay", "version": "2.0.0"}
 
 
-@app.post("/api/evaluate")
-async def api_evaluate(body: EvaluateRequest):
-    task = body.task_text.strip()
-    essay = body.essay_text.strip()
-    teil = "teil2" if body.teil == "teil2" else "teil1"
-    provider = "gpt" if body.provider == "gpt" else "deepseek"
-    if not task or not essay:
+def me_payload(user: User, db: Session) -> dict:
+    return {
+        "email": user.email,
+        "masked_email": mask_email(user.email),
+        "is_admin": user.email.lower() in config.ADMIN_EMAILS,
+        "quota": store.quota_payload(db, user.id),
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+    }
+
+
+# ---------- 认证（流程 A） ----------
+
+
+@app.post("/api/auth/send-code")
+def api_send_code(body: SendCodeRequest, db: Session = Depends(get_db)):
+    message = create_auth_code(db, body.email)
+    return {"ok": True, "message": message}
+
+
+@app.post("/api/auth/login")
+def api_login(
+    body: LoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    user = verify_login(db, body.email, body.code)
+    set_session_cookie(response, create_token(user.id))
+    return me_payload(user, db)
+
+
+@app.post("/api/auth/logout")
+def api_logout(response: Response, _: User = Depends(get_current_user)):
+    clear_session_cookie(response)
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def api_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return me_payload(user, db)
+
+
+# ---------- 评估（流程 B） ----------
+
+
+@app.post("/api/evaluations")
+async def api_create_evaluation(
+    body: CreateEvaluationRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    task_text = body.task_text.strip()
+    essay_text = body.essay_text.strip()
+    if not task_text or not essay_text:
         raise HTTPException(400, "题目与作文不能为空")
+    if body.teil not in ("teil1", "teil2"):
+        raise HTTPException(400, "题型无效")
+
+    # 防重复提交：已有进行中的任务时复用该任务，仅一次进入评估与扣费流程
+    existing = store.find_active_task(db, user.id)
+    if existing is not None:
+        return {"task_id": existing.id, "status": existing.status, "existing": True}
     try:
-        result = await evaluate_essay(task, essay, teil=teil, provider=provider)
-    except LLMError as exc:
-        raise HTTPException(502, str(exc)) from exc
-    item = add_history(task, essay, result)
-    return {"id": item.id, "result": result.model_dump()}
+        row = store.create_evaluation(db, user.id, body.teil, task_text, essay_text)
+    except store.QuotaExceeded as exc:
+        raise HTTPException(402, str(exc)) from exc
+    tasks.enqueue(row.id)
+    return {"task_id": row.id, "status": row.status, "existing": False}
+
+
+@app.get("/api/evaluations/{task_id}")
+def api_get_evaluation(
+    task_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = store.get_evaluation(db, task_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(404, "任务不存在")
+    return store.evaluation_payload(row)
+
+
+# ---------- 历史（流程 C） ----------
 
 
 @app.get("/api/history")
-def api_history(limit: int = 50):
-    items = list_history(limit=min(limit, 100))
-    return [
-        {
-            "id": i.id,
-            "task_text": i.task_text[:120],
-            "created_at": i.created_at,
-            "total_score": i.result_json.total_score,
-            "max_total_score": i.result_json.max_total_score,
-            "model": i.result_json.meta.model,
-        }
-        for i in items
-    ]
+def api_history(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(config.DEFAULT_PAGE_SIZE, ge=1, le=config.MAX_PAGE_SIZE),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    items, total = store.list_history(db, user.id, page, page_size)
+    return {"items": items, "page": page, "page_size": page_size, "total": total}
+
+
+@app.get("/api/history/{item_id}/export.txt")
+def api_history_export(
+    item_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = store.get_history(db, user.id, item_id)
+    if item is None:
+        raise HTTPException(404, "记录不存在")
+    text = format_readable_report(
+        item.result_json or {},
+        task_text=item.task_text,
+        essay_text=item.essay_text,
+    )
+    return PlainTextResponse(
+        text,
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="report-{item_id[:8]}.txt"'},
+    )
 
 
 @app.get("/api/history/{item_id}")
-def api_history_item(item_id: str):
-    item = get_history(item_id)
-    if not item:
+def api_history_item(
+    item_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = store.get_history(db, user.id, item_id)
+    if item is None:
         raise HTTPException(404, "记录不存在")
-    return item.model_dump()
+    return store.history_detail_payload(item)
 
 
 @app.delete("/api/history/{item_id}")
-def api_history_delete(item_id: str):
-    if not delete_history(item_id):
+def api_history_delete(
+    item_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not store.delete_history(db, user.id, item_id):
         raise HTTPException(404, "记录不存在")
     return {"ok": True}
 
 
-@app.get("/api/history/{item_id}/export.txt")
-def api_history_export(item_id: str):
-    item = get_history(item_id)
-    if not item:
-        raise HTTPException(404, "记录不存在")
-    text = format_readable_report(
-        item.result_json.model_dump(),
-        task_text=item.task_text,
-        essay_text=item.essay_text,
+# ---------- 后台（流程 D） ----------
+
+
+@app.get("/api/admin/stats")
+def api_admin_stats(
+    _: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    return store.admin_stats(db)
+
+
+@app.get("/api/admin/evaluations")
+def api_admin_evaluations(
+    email: str = "",
+    teil: str = "",
+    model: str = "",
+    min_score: float | None = Query(None),
+    max_score: float | None = Query(None),
+    date_from: str = "",
+    date_to: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(config.DEFAULT_PAGE_SIZE, ge=1, le=config.MAX_PAGE_SIZE),
+    _: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    filters = {
+        "email": email,
+        "teil": teil,
+        "model": model,
+        "min_score": min_score,
+        "max_score": max_score,
+        "date_from": date_from or None,
+        "date_to": date_to or None,
+    }
+    items, total = store.admin_evaluations(db, filters, page, page_size)
+    return {"items": items, "page": page, "page_size": page_size, "total": total}
+
+
+@app.get("/api/admin/evaluations/export.csv")
+def api_admin_export_csv(
+    email: str = "",
+    teil: str = "",
+    model: str = "",
+    min_score: float | None = Query(None),
+    max_score: float | None = Query(None),
+    date_from: str = "",
+    date_to: str = "",
+    _: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    filters = {
+        "email": email,
+        "teil": teil,
+        "model": model,
+        "min_score": min_score,
+        "max_score": max_score,
+        "date_from": date_from or None,
+        "date_to": date_to or None,
+    }
+    rows = store.admin_evaluations_all(db, filters)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "记录ID",
+            "用户邮箱(脱敏)",
+            "题型",
+            "状态",
+            "模型",
+            "题目",
+            "作文",
+            "总分",
+            "满分",
+            "四维分项",
+            "创建时间",
+            "耗时(ms)",
+            "成本估算",
+            "错误信息",
+        ]
     )
-    return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
+    for row in rows:
+        writer.writerow(
+            [
+                row["id"],
+                row["user_email"],
+                row["teil"],
+                row["status"],
+                row["model"] or "",
+                row["task_text"],
+                row["essay_text"],
+                row["total_score"],
+                row["max_total_score"],
+                row["subscores"],
+                row["created_at"],
+                row["duration_ms"],
+                row["cost_est"],
+                row["error"] or "",
+            ]
+        )
+    content = "\ufeff" + buf.getvalue()
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="evaluations_export.csv"'},
+    )
