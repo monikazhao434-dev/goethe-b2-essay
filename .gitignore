@@ -7,4 +7,5 @@ data/selftest/
 data/history.json
 data/app.db
 data/app.db-*
+data/*.log
 .pytest_cache/
