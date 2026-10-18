@@ -15,6 +15,15 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+# 控制台若为 GBK，打印德语变音（ä/ö/ü/ß）会抛 UnicodeEncodeError；
+# 改为替换字符，避免自测在打印环节中断。
+for _stream in (sys.stdout, sys.stderr):
+    if _stream and hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(errors="replace")
+        except Exception:
+            pass
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -160,17 +169,21 @@ async def live_check(samples: list[dict]) -> None:
     for s in pick:
         task = TASKS[s["teil"]]
         print(f"\n=== {s['title']} ===")
-        result = await evaluate_essay(task, s["essay"], teil=s["teil"])
-        safe = re.sub(r"[^\w\u4e00-\u9fff]+", "_", s["title"])[:40]
-        path = out_dir / f"live_{safe}.json"
-        path.write_text(
-            json.dumps(result.model_dump(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        print(f"总分: {result.total_score}/{result.max_total_score}")
-        for sub in result.subscores:
-            print(f"  - {sub.dimension}: {sub.score}/{sub.max_score}")
-        print(f"已保存: {path}")
+        try:
+            result = await evaluate_essay(task, s["essay"], teil=s["teil"])
+            safe = re.sub(r"[^\w\u4e00-\u9fff]+", "_", s["title"])[:40]
+            path = out_dir / f"live_{safe}.json"
+            path.write_text(
+                json.dumps(result.model_dump(), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            print(f"总分: {result.total_score}/{result.max_total_score}")
+            for sub in result.subscores:
+                print(f"  - {sub.dimension}: {sub.score}/{sub.max_score}")
+            print(f"已保存: {path}")
+        except Exception as exc:
+            print(f"  失败：{type(exc).__name__}: {exc}")
+            continue
 
 
 async def main() -> int:

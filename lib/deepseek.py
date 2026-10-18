@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -150,11 +151,21 @@ async def _chat_completions(
                 f"{provider_label} 请求超时。可改用 DeepSeek，或将 OPENAI_REASONING_EFFORT 设为 medium。"
             )
             if attempt < retries:
+                await asyncio.sleep(1.0 * (attempt + 1))
+                continue
+            raise last_err from exc
+        except httpx.TransportError as exc:
+            last_err = LLMError(
+                f"{provider_label} 网络连接中断（{type(exc).__name__}）：{exc}"
+            )
+            if attempt < retries:
+                await asyncio.sleep(1.0 * (attempt + 1))
                 continue
             raise last_err from exc
 
         if resp.status_code in (502, 504, 524) and attempt < retries:
             last_err = await _friendly_http_error(provider_label, resp.status_code, resp.text)
+            await asyncio.sleep(1.0 * (attempt + 1))
             continue
 
         if resp.status_code >= 400:
@@ -199,7 +210,7 @@ async def _evaluate_with_deepseek(
         payload=payload,
         provider_label="DeepSeek",
         timeout=180.0,
-        retries=0,
+        retries=2,
     )
     return _normalize_result(_extract_json(content), task_text, model, teil), usage
 
