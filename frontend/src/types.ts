@@ -31,7 +31,6 @@ export interface EvaluationResult {
   max_total_score: number;
   subscores: Subscore[];
   overall_comment: string;
-  rewrite_example: string;
   errors: EssayError[];
   meta: { exam_level: string; task_title: string; model: string; scored_at: string };
 }

@@ -340,9 +340,9 @@ function renderResult(result, container) {
       const label = TYPE_LABELS[e.type] || e.type || "其他";
       return `<li>
         <span class="tag">${escapeHtml(label)}</span>
-        <div><strong>原文：</strong>${escapeHtml(e.original)}</div>
-        <div><strong>建议：</strong>${escapeHtml(e.suggestion)}</div>
-        <div><strong>说明：</strong>${escapeHtml(e.explanation)}</div>
+        <div><strong>错误句子：</strong>${escapeHtml(e.original)}</div>
+        <div><strong>错误原因：</strong>${escapeHtml(e.explanation)}</div>
+        <div><strong>修改建议：</strong>${escapeHtml(e.suggestion)}</div>
       </li>`;
     })
     .join("");
@@ -358,10 +358,6 @@ function renderResult(result, container) {
     <div class="block">
       <h3>总评</h3>
       <p>${escapeHtml(result.overall_comment || "")}</p>
-    </div>
-    <div class="block">
-      <h3>改写示例（德语）</h3>
-      <pre>${escapeHtml(result.rewrite_example || "")}</pre>
     </div>
     <div class="block">
       <h3>问题与修改建议（按行文顺序）</h3>

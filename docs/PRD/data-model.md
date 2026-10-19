@@ -38,4 +38,4 @@
 | created_at | datetime | 创建时间 |
 | deleted_at | datetime/null | 软删除标记（建议） |
 
-> `result_json` 内部结构（total_score / max_total_score / subscores / overall_comment / rewrite_example / errors / meta）保持不变，避免前端与导出逻辑大改。
+> `result_json` 内部结构（total_score / max_total_score / subscores / overall_comment / errors / meta）保持不变，避免前端与导出逻辑大改。

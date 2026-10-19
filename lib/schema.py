@@ -45,7 +45,6 @@ class EvaluationResult(BaseModel):
     max_total_score: float
     subscores: list[Subscore]
     overall_comment: str
-    rewrite_example: str
     errors: list[EssayError]
     meta: Meta
 

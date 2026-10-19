@@ -41,10 +41,6 @@ export default function ResultView({ result }: { result: EvaluationResult }) {
         <p>{result.overall_comment || ""}</p>
       </div>
       <div className="block">
-        <h3>改写示例（德语）</h3>
-        <pre>{result.rewrite_example || ""}</pre>
-      </div>
-      <div className="block">
         <h3>问题与修改建议（按行文顺序）</h3>
         <ul className="errors">
           {(result.errors || []).length === 0 ? (
@@ -54,16 +50,16 @@ export default function ResultView({ result }: { result: EvaluationResult }) {
               <li key={i}>
                 <span className="tag">{TYPE_LABELS[e.type] || e.type || "其他"}</span>
                 <div>
-                  <strong>原文：</strong>
+                  <strong>错误句子：</strong>
                   {e.original}
                 </div>
                 <div>
-                  <strong>建议：</strong>
-                  {e.suggestion}
+                  <strong>错误原因：</strong>
+                  {e.explanation}
                 </div>
                 <div>
-                  <strong>说明：</strong>
-                  {e.explanation}
+                  <strong>修改建议：</strong>
+                  {e.suggestion}
                 </div>
               </li>
             ))

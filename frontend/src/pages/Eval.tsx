@@ -197,7 +197,7 @@ export default function Eval() {
           ) : task?.status === "failed" ? (
             <p className="status error">评估失败：{task.error || "请稍后重试"}</p>
           ) : (
-            <div className="empty">提交后显示总分、分项分、评语、改写与错误列表</div>
+            <div className="empty">提交后显示总分、分项分、评语与错误列表</div>
           )}
         </section>
       </div>

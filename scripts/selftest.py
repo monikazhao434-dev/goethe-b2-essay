@@ -127,7 +127,6 @@ def offline_schema_check(samples: list[dict]) -> None:
             {"dimension": "Strukturen（语法结构）", "score": 12, "max_score": 16, "comment": "t"},
         ],
         "overall_comment": "中等",
-        "rewrite_example": "Beispiel.",
         "errors": [
             {
                 "type": "grammar",

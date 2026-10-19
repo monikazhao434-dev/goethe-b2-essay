@@ -56,7 +56,6 @@ def _mock_result(task_text: str, teil: str) -> EvaluationResult:
         "max_total_score": sum(max_map.values()),
         "subscores": subs,
         "overall_comment": "这是本地自测用的模拟评分结果，不代表真实评分。",
-        "rewrite_example": "Dies ist ein Beispiel für die Umschreibung (MOCK).",
         "errors": [
             {
                 "type": "pragmatics",

@@ -43,9 +43,6 @@ def format_readable_report(
     lines.append("【总评】")
     lines.append(result.get("overall_comment") or "（无）")
     lines.append("")
-    lines.append("【改写示例（德语）】")
-    lines.append(result.get("rewrite_example") or "（无）")
-    lines.append("")
     lines.append("【问题与修改建议】（按行文顺序）")
     errors = result.get("errors") or []
     if not errors:
@@ -54,9 +51,9 @@ def format_readable_report(
         for i, e in enumerate(errors, 1):
             label = TYPE_LABELS.get(e.get("type"), e.get("type") or "其他")
             lines.append(f"{i}. [{label}]")
-            lines.append(f"   原文：{e.get('original', '')}")
-            lines.append(f"   建议：{e.get('suggestion', '')}")
-            lines.append(f"   说明：{e.get('explanation', '')}")
+            lines.append(f"   错误句子：{e.get('original', '')}")
+            lines.append(f"   错误原因：{e.get('explanation', '')}")
+            lines.append(f"   修改建议：{e.get('suggestion', '')}")
     if task_text.strip():
         lines.append("")
         lines.append("【写作题目】")
